@@ -93,6 +93,8 @@ type worldData struct {
 	BuilderNavigationJSON string `json:"-"`
 	BuilderNavigationRevision uint64 `json:"-"`
 	PieceLayoutJSON string `json:"-"`
+	// the level world.start.test_level names, when the new game starts there (a pieces world drops its start; saves keep the opening)
+	PieceTestLevel string `json:"-"`
  PaintedPieces *behavior.PieceCatalog `json:"painted_pieces,omitempty"`
  PieceLayout *behavior.PieceLayout `json:"-"`
  ExitZones *exitZoneCatalog `json:"exit_zones,omitempty"`

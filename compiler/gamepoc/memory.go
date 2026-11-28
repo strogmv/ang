@@ -264,6 +264,9 @@ type StoryStart struct {
 	HeroStatus   string                    `json:"hero_status"`
 	StatusFact   string                    `json:"status_fact"`
 	AbilityFact  string                    `json:"ability_fact"`
+	// how a new game begins: "story" (the file, the lineup) or "test_bridge" (straight onto TestLevel, start_mode.cue)
+	Mode      string `json:"mode"`
+	TestLevel string `json:"test_level"`
 }
 
 type StoryPromotion struct {
@@ -1635,6 +1638,19 @@ func checkMemory(c *Compiled) error {
 		}
 		if m.Facts[start.StatusFact] == nil || m.Facts[start.AbilityFact] == nil {
 			return fmt.Errorf("world.start: unknown status or ability fact")
+		}
+		switch start.Mode {
+		case "story":
+		case "test_bridge":
+			found := false
+			if c.PaintedPieces != nil {
+				_, found = c.PaintedPieces.Level(start.TestLevel)
+			}
+			if _, ok := life.Locations[start.TestLevel]; !found || !ok {
+				return fmt.Errorf("world.start: test_level %q is no painted-pieces level of the Life world", start.TestLevel)
+			}
+		default:
+			return fmt.Errorf("world.start: unknown mode %q", start.Mode)
 		}
 		for _, actor := range sortedKeys(start.Promotions) {
 			promotion := start.Promotions[actor]

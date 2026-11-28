@@ -82,13 +82,36 @@ func (r *Runtime) pieceWorld(id string, seed uint64) (worldData, error) {
 		person.Relations = nil
 		people = append(people, person)
 	}
+	// the level's own people (world.life.actors whose whole schedule is on this level: the robot guards at their posts) stand
+	// where the schedule puts them; the hostiles above keep their development-encounter places
+	listed := map[string]bool{}
+	for _, id := range ids {
+		listed[id] = true
+	}
+	for _, actor := range w.Life.Actors {
+		own := len(actor.Steps) > 0 && !listed[actor.ID]
+		for _, step := range actor.Steps {
+			own = own && step.Level == def.ID
+		}
+		if own {
+			person := actor
+			person.Relations = nil
+			people = append(people, person)
+		}
+	}
 	w.Life.Actors = people
 	w.Life.Brain.Enabled = false
 	w.Life.Population = behavior.PopulationModel{}
 	w.Life.Maintenance = behavior.MaintenanceModel{}
 	w.Life.Residences = nil
 	w.Life.PracticeStations = nil
-	w.Life.Development.Profiles = nil
+	// the authored test start (world.start.mode) keeps the hero's personal file: its record and the hero's own practice profile
+	testStart := w.Start != nil && w.Start.Mode == "test_bridge"
+	if hero, ok := w.Life.Development.Profiles[playerActorID]; testStart && ok {
+		w.Life.Development.Profiles = map[string]behavior.PracticeProfile{playerActorID: hero}
+	} else {
+		w.Life.Development.Profiles = nil
+	}
 	w.Life.StartSeconds = 7 * 3600
 	w.Life.SecondsPerTick = 1
 	w.Inventory.Deliveries = nil
@@ -100,8 +123,15 @@ func (r *Runtime) pieceWorld(id string, seed uint64) (worldData, error) {
 	w.Craft = craftCatalog{}
 	w.HallClosing = hallClosingDef{}
 	w.CalendarEncounter = nil
+	// the authored test start (world.start.mode) opens this level in an ordinary game: the saved world carries it on, as its start (the lineup) is dropped here
+	w.PieceTestLevel = ""
+	if testStart {
+		w.PieceTestLevel = w.Start.TestLevel
+	}
 	w.Start = nil
-	w.HeroFile = nil
+	if !testStart {
+		w.HeroFile = nil
+	}
 	w.CargoConvoys = nil
 	w.TurretWatch = nil
 	w.AccessZones = nil
@@ -159,9 +189,21 @@ func (r *Runtime) appendPieces(msg *pb.PocGameState) {
 }
 func pieceScenario(s string) string { return strings.TrimPrefix(s, "pieces:") }
 
+// pieceOpen: whether a game may open the pieces level: a developer build always; any build for the level the authored test
+// start names (world.start.mode "test_bridge", start_mode.cue), under the same server rules as the developer's.
+func (r *Runtime) pieceOpen(id string) bool {
+	if r.allowDeveloper {
+		return true
+	}
+	if s := r.canonicalWorld.Start; s != nil && s.Mode == "test_bridge" && s.TestLevel == id {
+		return true
+	}
+	return r.world.PieceTestLevel != "" && r.world.PieceTestLevel == id
+}
+
 func (r *Runtime) validatePieceSave(s state) error {
 	l := r.world.PieceLayout
-	if !r.allowDeveloper || l == nil || s.SDKLayout != "pieces:"+l.Level || uint64(s.Seed) != l.Seed || !s.Life.Enabled || s.Demo.Enabled || len(s.Demo.Agents) > 0 || len(s.Demo.Residents) > 0 || s.Region.Initialized || len(s.Region.KnownNodes) > 0 || len(s.Region.KnownLinks) > 0 || len(s.Region.Visited) > 0 || len(s.Exploration) > 0 || s.Life.Population.Count != 0 {
+	if l == nil || !r.pieceOpen(l.Level) || s.SDKLayout != "pieces:"+l.Level || uint64(s.Seed) != l.Seed || !s.Life.Enabled || s.Demo.Enabled || len(s.Demo.Agents) > 0 || len(s.Demo.Residents) > 0 || s.Region.Initialized || len(s.Region.KnownNodes) > 0 || len(s.Region.KnownLinks) > 0 || len(s.Region.Visited) > 0 || len(s.Exploration) > 0 || s.Life.Population.Count != 0 {
 		return errors.New("invalid development piece save")
 	}
 	if len(s.Life.Actors) != len(r.world.Life.Actors) {

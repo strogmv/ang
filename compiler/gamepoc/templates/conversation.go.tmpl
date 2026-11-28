@@ -226,6 +226,9 @@ type storyStartDef struct {
 	HeroStatus string `json:"hero_status"`
 	StatusFact string `json:"status_fact"`
 	AbilityFact string `json:"ability_fact"`
+	// how a new game begins: "story" or "test_bridge" (start_mode.cue); the level of the second
+	Mode string `json:"mode"`
+	TestLevel string `json:"test_level"`
 }
 
 type conversationDef struct {

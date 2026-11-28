@@ -82,8 +82,15 @@ func TestPaintedPiecesDevOnlyAndMarketUnchanged(t *testing.T) {
 	}
 	id := r.world.PaintedPieces.Levels[0].ID
 	before, _ := json.Marshal(r.canonicalWorld.Life.Locations["level.c7_market"])
-	if _, _, err = r.newGameWorld("pieces:" + id); err == nil {
-		t.Fatal("public entry")
+	// a public game opens only the level the authored test start names (world.start.mode "test_bridge"); every other level stays developer-only
+	testLevel := ""
+	if start := r.canonicalWorld.Start; start != nil && start.Mode == "test_bridge" {
+		testLevel = start.TestLevel
+	}
+	for _, level := range r.world.PaintedPieces.Levels {
+		if _, _, err = r.newGameWorld("pieces:" + level.ID); (err == nil) != (level.ID == testLevel) {
+			t.Fatalf("public entry of %s: opened=%v, the test start names %q", level.ID, err == nil, testLevel)
+		}
 	}
 	if err = r.pieceCommand(&pb.PocLifeCommand{Action: "pieces_fight"}); err == nil {
 		t.Fatal("public fight command")
@@ -93,8 +100,28 @@ func TestPaintedPiecesDevOnlyAndMarketUnchanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(w.Life.Actors) != 3 {
-		t.Fatal("two hostiles required")
+	// the hero, the level's hostiles and the level's own people (every Life actor whose whole schedule is on this level): all from the CUE
+	def, _ := r.world.PaintedPieces.Level(id)
+	want := map[string]bool{playerActorID: true}
+	for _, foe := range def.Hostiles {
+		want[foe.ID] = true
+	}
+	for _, actor := range r.canonicalWorld.Life.Actors {
+		own := len(actor.Steps) > 0
+		for _, step := range actor.Steps {
+			own = own && step.Level == id
+		}
+		if own {
+			want[actor.ID] = true
+		}
+	}
+	if len(def.Hostiles) == 0 || len(w.Life.Actors) != len(want) {
+		t.Fatalf("the level's people must be the hero, %d hostiles and the level's own people: %d actors, want %d", len(def.Hostiles), len(w.Life.Actors), len(want))
+	}
+	for _, actor := range w.Life.Actors {
+		if !want[actor.ID] {
+			t.Fatalf("unexpected actor %s on the level", actor.ID)
+		}
 	}
 	after, _ := json.Marshal(r.canonicalWorld.Life.Locations["level.c7_market"])
 	if !bytes.Equal(before, after) {
@@ -160,8 +187,8 @@ func TestPaintedPiecesOrdinaryNewWalkFightAndSave(t *testing.T) {
 	if err = r.pieceCommand(&pb.PocLifeCommand{Action: "pieces_fight"}); err != nil {
 		t.Fatal("ordinary fight setup", err)
 	}
-	if len(r.state.Combat.Actors) != 3 {
-		t.Fatal("fight must have hero and two hostiles")
+	if len(r.state.Combat.Actors) != 1+len(def.Hostiles) {
+		t.Fatalf("fight must have the hero and the level's %d hostiles only, the level's own people stay out: %d", len(def.Hostiles), len(r.state.Combat.Actors))
 	}
 	snapshot := r.snapshotState()
 	if err = r.writeSave("slot1", snapshot); err != nil {
@@ -179,6 +206,96 @@ func TestPaintedPiecesOrdinaryNewWalkFightAndSave(t *testing.T) {
 	b, _ := json.Marshal(restored.PieceLayout)
 	if !bytes.Equal(a, b) {
 		t.Fatal("saved seed changed layout")
+	}
+}
+
+// The start mode of a new game (start_mode.cue): "test_bridge" puts a public game straight on the test level, without the
+// personal file and the lineup, and its saves load in a public game; "story" keeps the level developer-only.
+func TestPaintedPiecesStartModeOpensTestLevelInPublicGame(t *testing.T) {
+	r, err := New(t.TempDir(), "pieces-start-mode")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := r.canonicalWorld.Start
+	if start == nil || (start.Mode != "story" && start.Mode != "test_bridge") {
+		t.Fatalf("world.start must carry a known mode: %+v", start)
+	}
+	c := &connection{out: make(chan *pb.ServerMessage, 32), stop: make(chan struct{})}
+	if start.Mode == "story" {
+		def := r.world.PaintedPieces.Levels[0]
+		r.command(input{client: c, msg: &pb.ClientMessage{Msg: &pb.ClientMessage_NewGame{NewGame: &pb.PocNewGameRequest{Epoch: r.state.Epoch, Scenario: "pieces:" + def.ID, Seed: int64(def.Seed), RequestId: "story-pieces"}}}})
+		if r.currentLevel() == def.ID {
+			t.Fatal("the story start must not open a pieces level in a public game")
+		}
+		return
+	}
+	def, ok := r.world.PaintedPieces.Level(start.TestLevel)
+	if !ok {
+		t.Fatalf("the test level %q is no pieces level", start.TestLevel)
+	}
+	if r.allowDeveloper {
+		t.Fatal("this test is about a public game")
+	}
+	// the personal file comes first (the menu's «Новая игра» opens it): its choice goes with the new game
+	file := r.canonicalWorld.HeroFile
+	if file == nil {
+		t.Fatal("the personal file is part of the test start")
+	}
+	choice := &pb.PocHeroFileChoice{Profile: file.Default.Profile, Strengths: file.Default.Strengths, Episodes: file.Default.Episodes, Portrait: file.Default.Portrait}
+	for _, p := range file.Profiles {
+		if p.ID != file.Default.Profile {
+			choice.Profile = p.ID
+			break
+		}
+	}
+	r.command(input{client: c, msg: &pb.ClientMessage{Msg: &pb.ClientMessage_NewGame{NewGame: &pb.PocNewGameRequest{Epoch: r.state.Epoch, Scenario: "pieces:" + def.ID, Seed: int64(def.Seed), RequestId: "bridge-start", HeroFile: choice}}}})
+	if !r.state.Active || !r.state.Life.Enabled || r.currentLevel() != def.ID || r.state.SDKLayout != "pieces:"+def.ID {
+		for len(c.out) > 0 {
+			t.Log(<-c.out)
+		}
+		t.Fatal("a public new game did not start on the test level")
+	}
+	if r.world.Start != nil || r.state.Memory.OpeningPlayed {
+		t.Fatal("the test start must not carry the lineup")
+	}
+	if r.world.HeroFile == nil || r.state.HeroFile == nil || r.state.HeroFile.Legacy {
+		t.Fatal("the test start keeps the hero's personal file")
+	}
+	if r.state.HeroFile.Choice.Profile != choice.Profile {
+		t.Fatalf("the file's choice was lost: %q, sent %q", r.state.HeroFile.Choice.Profile, choice.Profile)
+	}
+	hero := r.state.Life.Actor(playerActorID)
+	if hero == nil || hero.Level != def.ID || hero.Position != (behavior.Cell{X: def.Spawn.X, Y: def.Spawn.Y}) {
+		t.Fatalf("the hero must stand at the level's spawn: %+v", hero)
+	}
+	if err = r.pieceCommand(&pb.PocLifeCommand{Action: "pieces_fight"}); err == nil {
+		t.Fatal("the fight command stays developer-only")
+	}
+	if err = r.writeSave("slot1", r.snapshotState()); err != nil {
+		t.Fatal(err)
+	}
+	loaded, _, err := r.readSave("slot1")
+	if err != nil {
+		t.Fatal("a public save of the test level did not load", err)
+	}
+	saved, err := r.savedWorldRuntimeForState(loaded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = saved.validateSDKSave(loaded); err != nil {
+		t.Fatal("a public save of the test level did not validate", err)
+	}
+	other := ""
+	for _, level := range r.world.PaintedPieces.Levels {
+		if level.ID != def.ID {
+			other = level.ID
+		}
+	}
+	if other != "" {
+		loaded.SDKLayout = "pieces:" + other
+		if _, err = r.savedWorldForState(loaded); err == nil {
+			t.Fatal("a public game must not load another pieces level")
+		}
 	}
 }
 

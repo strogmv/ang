@@ -135,6 +135,7 @@ func (r *Runtime) builderWorldFromLayout(catalog behavior.BuilderCatalog, layout
 	}
 	w.PieceLayout = nil
 	w.PieceLayoutJSON = ""
+	w.PieceTestLevel = ""
 	w.BuilderLayout = &layout
 	w.LevelBuilder = &catalog
 	w.Decks = maps.Clone(w.Decks)
