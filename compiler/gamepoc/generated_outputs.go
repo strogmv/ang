@@ -1,6 +1,8 @@
 package gamepoc
 
 import (
+	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -112,4 +114,21 @@ func finishGeneratedOutputs(project string) error {
 	}
 	outputWrites.Unlock()
 	return writeGeneratedOutputs(filepath.Dir(project), paths)
+}
+
+// builderGzipStable compresses a generated file so that the same input always gives the same bytes: no file name and no
+// modification time in the header (the zero time is written as 0), the best compression level of this toolchain.
+func builderGzipStable(raw []byte) ([]byte, error) {
+	var buf bytes.Buffer
+	w, err := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = w.Write(raw); err != nil {
+		return nil, err
+	}
+	if err = w.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }

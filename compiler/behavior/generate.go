@@ -4,6 +4,8 @@ import (
 	"embed"
 	"fmt"
 	"github.com/strogmv/ang/compiler/determinism"
+	"github.com/strogmv/ang/compiler/levelbuilder"
+	"github.com/strogmv/ang/compiler/pieces"
 	"go/format"
 )
 
@@ -29,7 +31,10 @@ func RenderWith(catalog []byte, fixtures Fixtures) (map[string][]byte, error) {
 	if err := ValidateCatalog(catalog); err != nil {
 		return nil, err
 	}
-	files := map[string][]byte{}
+	files := map[string][]byte{"painted_pieces.gen.go": pieces.Source()}
+	for name, source := range levelbuilder.Sources() {
+		files[name] = source
+	}
 	for _, name := range []string{"LICENSE.go-behaviortree", "NOTICE.go-behaviortree"} {
 		data, err := sources.ReadFile("templates/" + name)
 		if err != nil {

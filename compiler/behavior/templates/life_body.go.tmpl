@@ -316,11 +316,7 @@ func (g lifeBodyGeom) near(x, y, r float64, visit func(Cell)) {
 func (g lifeBodyGeom) pen(x, y float64, p Cell, r float64) float64 {
 	x0, y0 := float64(p.X)*g.cell, float64(p.Y)*g.cell
 	x1, y1 := x0+g.cell, y0+g.cell
-	qx, qy := math.Max(x0, math.Min(x, x1)), math.Max(y0, math.Min(y, y1))
-	if d := math.Hypot(x-qx, y-qy); d > 0 {
-		return r - d
-	}
-	return r + math.Min(math.Min(x-x0, x1-x), math.Min(y-y0, y1-y))
+	return PieceBodyPen(x,y,x0,y0,x1,y1,r)
 }
 
 // normal points from square p towards the centre (out of the square).

@@ -99,6 +99,7 @@ func clientMenu(c Compiled) map[string]any {
 func clientResource(c Compiled) ([]byte, error) {
 	cfg := c.Config
 	view := map[string]any{
+		"painted_pieces":    c.PaintedPieces,
 		"location_sdk":      c.LocationSDK,
 		"modular_locations": c.ModularLocations,
 		"localization":      clientLocalization(c.Localization),

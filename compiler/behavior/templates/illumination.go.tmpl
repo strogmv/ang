@@ -174,29 +174,11 @@ func (v *DeckVolume) illuminationEdgeHit(n int, side byte, lo, hi float64) bool 
 }
 
 func illuminationBoxHit(from, to DeckPointMM, box DeckRayBox) bool {
-	start, end := 0.0, 1.0
 	a := [3]float64{from.X, from.Y, from.Z}
 	b := [3]float64{to.X, to.Y, to.Z}
 	low := [3]float64{box.Min.X, box.Min.Y, box.Min.Z}
 	high := [3]float64{box.Max.X, box.Max.Y, box.Max.Z}
-	for axis := range a {
-		d := b[axis] - a[axis]
-		if d == 0 {
-			if a[axis] < low[axis] || a[axis] > high[axis] {
-				return false
-			}
-			continue
-		}
-		near, far := (low[axis]-a[axis])/d, (high[axis]-a[axis])/d
-		if near > far {
-			near, far = far, near
-		}
-		start, end = math.Max(start, near), math.Min(end, far)
-		if start > end {
-			return false
-		}
-	}
-	return true
+	return PieceSegmentBoxHit(a,b,low,high)
 }
 
 // BodyLightPoints returns legs/torso/head in physical plan coordinates, using

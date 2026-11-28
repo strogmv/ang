@@ -169,13 +169,10 @@ func(v *DeckVolume) CombatCoverSides(at Cell,r CombatCoverRules)[4]int{
  var out [4]int
  p,h,_,ok:=v.Locate(at);if !ok{return out}
  for i,d:=range []Cell{{1,0},{0,1},{-1,0},{0,-1}}{
- count:=0
- for _,height:=range r.RaysMM{
- blocked:=false
- for step:=1;step<=r.ProbeCells;step++{to:=Cell{p.X+d.X*step,p.Y+d.Y*step};if to.X<0||to.Y<0||to.X>=v.PlanWidth||to.Y>=v.PlanDepth{break};if v.coverObstacleAt(to,h+height)||!v.combatPhysicalClear(p,float64(h+height),to,float64(h+height)){blocked=true;break}}
- if blocked{count++}
- }
- if count>=r.FullRays{out[i]=2}else if count>=r.HalfRays{out[i]=1}
+ out[i]=PieceProbeCover(r.ProbeCells,r.RaysMM,r.HalfRays,r.FullRays,func(step,height int)bool{
+  to:=Cell{p.X+d.X*step,p.Y+d.Y*step};if to.X<0||to.Y<0||to.X>=v.PlanWidth||to.Y>=v.PlanDepth{return false}
+  return v.coverObstacleAt(to,h+height)||!v.combatPhysicalClear(p,float64(h+height),to,float64(h+height))
+ })
  }
  return out
 }

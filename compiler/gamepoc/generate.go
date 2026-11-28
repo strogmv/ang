@@ -12,6 +12,7 @@ import (
 	"github.com/strogmv/ang/compiler/determinism"
 	inventoryRuntime "github.com/strogmv/ang/compiler/inventory/runtime"
 	goformat "go/format"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,7 +35,9 @@ import (
 	"github.com/strogmv/ang/compiler/emitter"
 	"github.com/strogmv/ang/compiler/inventory"
 	inv "github.com/strogmv/ang/compiler/inventory/runtime"
+	"github.com/strogmv/ang/compiler/levelbuilder"
 	"github.com/strogmv/ang/compiler/locationsdk"
+	"github.com/strogmv/ang/compiler/pieces"
 	"github.com/strogmv/ang/compiler/schemavendor"
 	"github.com/strogmv/ang/compiler/wounds"
 	woundsRuntime "github.com/strogmv/ang/compiler/wounds/runtime"
@@ -280,8 +283,10 @@ type Menu struct {
 }
 
 type Compiled struct {
-	StoryActs     *storyActs `json:"story_acts,omitempty"`
-	ClientPackage string     `json:"-"`
+	LevelBuilder  *levelbuilder.BuilderCatalog `json:"level_builder,omitempty"`
+	PaintedPieces *pieces.PieceCatalog         `json:"painted_pieces,omitempty"`
+	StoryActs     *storyActs                   `json:"story_acts,omitempty"`
+	ClientPackage string                       `json:"-"`
 	dialogueDev   dialogueDevAssets
 	ExitZones     *ExitZoneCatalog    `json:"exit_zones,omitempty"`
 	LiftingDecks  *LiftingDeckCatalog `json:"lifting_decks,omitempty"`
@@ -540,7 +545,53 @@ func readCompiled(project string) (Compiled, *normalizer.GRPCDef, error) {
 			return out, nil, err
 		}
 	}
+	if value := world.LookupPath(cue.ParsePath("painted_pieces")); value.Exists() {
+		out.PaintedPieces = &pieces.PieceCatalog{}
+		if err := value.Decode(out.PaintedPieces); err != nil {
+			return out, nil, err
+		}
+		var rules struct {
+			Rules struct {
+				Cover pieces.PieceCoverRule `json:"cover"`
+			} `json:"rules"`
+		}
+		if err := json.Unmarshal(out.CombatRuntime, &rules); err != nil {
+			return out, nil, err
+		}
+		if err := out.PaintedPieces.Validate(rules.Rules.Cover); err != nil {
+			return out, nil, err
+		}
+		if err := validatePieceModels(project, out.PaintedPieces); err != nil {
+			return out, nil, err
+		}
+	}
 	if combat := world.LookupPath(cue.ParsePath("combat_life")); combat.Exists() {
+		if value := world.LookupPath(cue.ParsePath("level_builder")); value.Exists() {
+			out.LevelBuilder = &levelbuilder.BuilderCatalog{}
+			if err := value.Decode(out.LevelBuilder); err != nil {
+				return out, nil, err
+			}
+			var rules struct {
+				Rules struct {
+					Cover pieces.PieceCoverRule `json:"cover"`
+				} `json:"rules"`
+			}
+			if err := json.Unmarshal(out.CombatRuntime, &rules); err != nil {
+				return out, nil, err
+			}
+			out.LevelBuilder.Cover = rules.Rules.Cover
+			// the cutaway's numbers are the game's own (CUE world.camera_cutaway), never a copy typed in the builder's catalog
+			cutaway := world.LookupPath(cue.ParsePath("camera_cutaway"))
+			stub, stubErr := cutaway.LookupPath(cue.ParsePath("stub_m")).Float64()
+			reach, reachErr := cutaway.LookupPath(cue.ParsePath("reach_m")).Float64()
+			if stubErr != nil || reachErr != nil {
+				return out, nil, fmt.Errorf("level builder: world.camera_cutaway stub_m/reach_m: %v %v", stubErr, reachErr)
+			}
+			out.LevelBuilder.CutawayStub, out.LevelBuilder.CutawayReach = int(math.Round(stub*1000)), int(math.Round(reach*1000))
+			if err := out.LevelBuilder.CompileAssets(filepath.Clean(filepath.Join(project, "../client-godot")), out.PaintedPieces); err != nil {
+				return out, nil, err
+			}
+		}
 		out.CombatLife, err = combat.MarshalJSON()
 		if err != nil {
 			return out, nil, err
@@ -1304,6 +1355,22 @@ func generatePOC(project string, legacyUnity bool) error {
 	}
 	phases.mark("emit: godot screens")
 	unity := filepath.Clean(filepath.Join(project, compiled.Config.UnityDir))
+	// the level builder's meshes (13 MB of JSON) are not part of the world the ordinary game parses at every start: they go
+	// to their own file, which only the builder reads (internal/poc/builder_geometry.json.gz, embedded, parsed on demand).
+	// It is a tracked generated output like world.json, so a clean checkout builds the server: gzip with no name and no
+	// time in its header, so the same meshes give the same bytes.
+	builderGeometryJSON := []byte("[]")
+	if compiled.LevelBuilder != nil {
+		geometry := compiled.LevelBuilder.SplitGeometry()
+		var geometryErr error
+		if builderGeometryJSON, geometryErr = json.Marshal(geometry); geometryErr != nil {
+			return geometryErr
+		}
+	}
+	builderGeometry, err := builderGzipStable(builderGeometryJSON)
+	if err != nil {
+		return err
+	}
 	worldJSON, err := json.MarshalIndent(compiled, "", "  ")
 	if err != nil {
 		return err
@@ -1392,8 +1459,9 @@ func generatePOC(project string, legacyUnity bool) error {
 		}
 	}
 	files := map[string][]byte{
-		filepath.Join(project, "internal/poc/world.json"):       worldJSON,
-		filepath.Join(unity, "Assets/Resources/PocConfig.json"): viewJSON,
+		filepath.Join(project, "internal/poc/world.json"):               worldJSON,
+		filepath.Join(project, "internal/poc/builder_geometry.json.gz"): builderGeometry,
+		filepath.Join(unity, "Assets/Resources/PocConfig.json"):         viewJSON,
 	}
 	for _, target := range compiled.GodotTargets {
 		files[filepath.Join(project, target, "generated/presentation.json")] = viewJSON
@@ -1656,6 +1724,11 @@ func generatePOC(project string, legacyUnity bool) error {
 		"biomonitor.go.tmpl":                    filepath.Join(project, "internal/poc/biomonitor.gen.go"),
 		"chip_hud.go.tmpl":                      filepath.Join(project, "internal/poc/chip_hud.gen.go"),
 		"chip_hud_test.go.tmpl":                 filepath.Join(project, "internal/poc/chip_hud_generated_test.go"),
+		"painted_pieces.go.tmpl":                filepath.Join(project, "internal/poc/painted_pieces.gen.go"),
+		"level_builder.go.tmpl":                 filepath.Join(project, "internal/poc/level_builder.gen.go"),
+		"level_builder_main.go.tmpl":            filepath.Join(project, "cmd/level-builder/main.go"),
+		"painted_pieces_test.go.tmpl":           filepath.Join(project, "internal/poc/painted_pieces_generated_test.go"),
+		"level_builder_test.go.tmpl":            filepath.Join(project, "internal/poc/level_builder_generated_test.go"),
 		"combat_grid_test.go.tmpl":              filepath.Join(project, "internal/poc/combat_grid_generated_test.go"),
 		"combat_path_test.go.tmpl":              filepath.Join(project, "internal/poc/combat_path_generated_test.go"),
 		"biomonitor_test.go.tmpl":               filepath.Join(project, "internal/poc/biomonitor_generated_test.go"),

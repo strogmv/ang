@@ -225,7 +225,7 @@ func(r *Runtime)advanceLiftingDecks(seconds int64){
    if !g.LowerAway&&g.Phase=="opening"&&g.pose(g.UpdatedNS).Leaves>0{g.LowerAway=true;g.LowerArriveSecond=0;g.LowerSettleNS=0;r.state.LiftingDecks[d.ID]=g;r.liftingDeckDepartLower(d,seconds);g=r.state.LiftingDecks[d.ID]}
    // A cycle that ended without a normal descent (alarm, power) still returns the deck below.
    if g.LowerAway&&g.LowerArriveSecond==0&&(g.Phase=="rest"||g.Phase=="sealed"){g.LowerArriveSecond=seconds+r.liftingDeckShaftSeconds(d)}
-   if g.LowerAway&&g.LowerArriveSecond>0&&seconds>=g.LowerArriveSecond{g.LowerAway=false;g.LowerArriveSecond=0;g.LowerSettleNS=max(int64(1),g.UpdatedNS)}
+   if g.LowerAway&&g.LowerArriveSecond>0&&liftingDeckLowerArrival(d,g,seconds){g.LowerAway=false;g.LowerArriveSecond=0;g.LowerSettleNS=max(int64(1),g.UpdatedNS)}
    r.state.LiftingDecks[d.ID]=g
    if _,_,open:=g.lowerPose(d);open&&len(g.PendingRiders)>0{r.applyLiftingDeckTerrain();r.routeQueuedLowerLiftingDeckRiders(d)}
   }
@@ -372,8 +372,16 @@ func(r *Runtime)liftingDeckDepartLower(d liftingDeckDefinition,seconds int64){if
 func(r *Runtime)liftingDeckArrivalHeld(actorID string,edge behavior.LifeEdge)bool{
  d:=r.liftingDeckForEdge(edge.ID);if d==nil||d.Lower==nil{return false};g:=r.state.LiftingDecks[d.ID]
  if edge.ID==d.TravelEdge{_,_,open:=g.lowerPose(*d);return !open}
- if !g.LowerAway||g.LowerArriveSecond>0{return false}
+ if d.LevelID!=d.Lower.LevelID&&(!g.LowerAway||g.LowerArriveSecond>0){return false}
  p:=g.pose(g.UpdatedNS);return !((g.Phase=="loading"||g.Phase=="signal_down")&&p.Deck==liftingDeckFull&&p.Barrier==0)
+}
+// A local multi-deck connection has no extra shaft journey below the visible
+// chamber. Its receiver opens only when this same machine has physically
+// returned to its bottom stop. Existing cross-location decks keep their clock.
+func liftingDeckLowerArrival(d liftingDeckDefinition,g liftingDeckState,seconds int64)bool{
+ if d.Lower==nil||d.LevelID!=d.Lower.LevelID{return seconds>=g.LowerArriveSecond}
+ p:=g.pose(g.UpdatedNS);if p.Deck!=0{return false}
+ switch g.Phase{case "closing","reseating","locking","stowing_barrier","rest","sealed":return true};return false
 }
 func(r *Runtime)liftingDeckTravelAllowed(actorID string,edge behavior.LifeEdge)bool{d:=r.liftingDeckForEdge(edge.ID);if d==nil{return true};return r.liftingDeckAccessError(edge.ID)==nil}
 func(r *Runtime)appendLiftingDecks(msg *pb.PocGameState,hero *behavior.LifeActor,locale string){
@@ -443,7 +451,7 @@ func (r *Runtime) liftingDeckBoardingTarget(d liftingDeckDefinition, edge behavi
         return edge.Exit
     }
     rect := d.Rect
-    if d.Lower != nil && a.Level == d.Lower.LevelID {
+    if d.Lower != nil && edge.ID == d.ReturnEdge {
         rect = d.Lower.Rect
     }
     contains := func(at behavior.Cell) bool {

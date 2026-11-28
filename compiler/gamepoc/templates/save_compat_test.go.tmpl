@@ -477,6 +477,11 @@ func TestSaveCorpusGrowsANewResident(t *testing.T) {
 		if _, ok := s.Life.Development.Actors[growthTrader]; !ok && r.world.Life.Development.Profiles[owner].Skills != nil {
 			t.Fatalf("%s: the new trader has no practice", name)
 		}
+		// the line in save-problems.log that says the older save was grown, and whom (the check the musician test made)
+		log, _ := os.ReadFile(filepath.Join(r.data, saveProblemLog))
+		if !strings.Contains(string(log), "older save grown") || !strings.Contains(string(log), growthTrader) {
+			t.Fatalf("%s: no growth line naming %s in the log: %s", name, growthTrader, log)
+		}
 		loadAndRun(t, r, slot, name+" with a new trader")
 		if r.state.Life.Actor(growthTrader) == nil {
 			t.Fatalf("%s: the new trader is gone after running", name)
@@ -487,53 +492,6 @@ func TestSaveCorpusGrowsANewResident(t *testing.T) {
 		if err != nil || len(grown.Life.Actors) != len(s.Life.Actors) {
 			t.Fatalf("%s: the grown world's own save: %v", name, err)
 		}
-	}
-}
-
-// The real case (saves growth): saves written by a build whose content had no street musician yet
-// (testdata/save-corpus/growth-no-musician) load in this content with the musician grown into them, his wallet and his
-// things, and the line in save-problems.log says so.
-func TestSaveCorpusGrowsTheMusician(t *testing.T) {
-	corpus := saveCorpus(t)
-	grown := 0
-	for _, name := range saveCorpusNames(corpus) {
-		if !strings.HasPrefix(name, "growth-no-musician/") {
-			continue
-		}
-		r, slot := corpusRuntime(t, corpus[name])
-		if r.world.Busker.Actor == "" {
-			t.Skip("the content has no musician")
-		}
-		var file saveFile
-		if err := json.Unmarshal(corpus[name], &file); err != nil {
-			t.Fatal(err)
-		}
-		var before state
-		if err := json.Unmarshal(file.State, &before); err != nil {
-			t.Fatal(err)
-		}
-		if before.Life.Actor(r.world.Busker.Actor) != nil {
-			t.Fatalf("%s already has the musician", name)
-		}
-		s, _, err := r.storageRuntime().readSave(slot)
-		if err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		if s.Life.Actor(r.world.Busker.Actor) == nil || len(s.Life.Actors) != len(r.world.Life.Actors) {
-			t.Fatalf("%s: the musician did not join", name)
-		}
-		if _, ok := s.Inventory.Accounts[r.world.Busker.Account]; !ok {
-			t.Fatalf("%s: the musician has no account", name)
-		}
-		log, _ := os.ReadFile(filepath.Join(r.data, saveProblemLog))
-		if !strings.Contains(string(log), "older save grown") || !strings.Contains(string(log), r.world.Busker.Actor) {
-			t.Fatalf("%s: no growth line in the log: %s", name, log)
-		}
-		loadAndRun(t, r, slot, name)
-		grown++
-	}
-	if grown == 0 {
-		t.Fatal("no growth-no-musician corpus")
 	}
 }
 
@@ -560,7 +518,30 @@ func TestSaveOldFormStillRefusesAChangedStrictPart(t *testing.T) {
 		if err == nil || !errors.As(err, &problem) || problem.damaged || !strings.Contains(problem.reason, each) {
 			t.Fatalf("%s: a resident's steps changed (%s): %v", name, each, err)
 		}
-		r, slot = corpusRuntime(t, corpus[name])
+		// the second half runs on a copy of this build's own save under an earlier key (a substituted hash): it is never dead
+		var file saveFile
+		if err := json.Unmarshal(corpus[name], &file); err != nil {
+			t.Fatal(err)
+		}
+		if file.SaveKey == nil {
+			t.Fatalf("%s: a save of this build has its key", name)
+		}
+		earlier := *file.SaveKey
+		earlier.Hash = strings.Repeat("0", len(earlier.Hash))
+		// in the earlier form of the record the steps of all residents are one part, not one per resident
+		earlier.Parts = map[string]string{}
+		for part, hash := range file.SaveKey.Parts {
+			if !strings.HasPrefix(part, "life/actors/*/steps/*/activity[") {
+				earlier.Parts[part] = hash
+			}
+		}
+		earlier.Parts["life/actors/*/steps/*/activity"] = "an earlier build"
+		file.SaveKey = &earlier
+		older, err := json.Marshal(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, slot = corpusRuntime(t, older)
 		changeWorld(r, func(w *worldData) {
 			if w.SaveKey.Legacy != nil {
 				legacy := *w.SaveKey.Legacy
@@ -568,13 +549,6 @@ func TestSaveOldFormStillRefusesAChangedStrictPart(t *testing.T) {
 				w.SaveKey.Legacy = &legacy
 			}
 		})
-		var file saveFile
-		if err := json.Unmarshal(corpus[name], &file); err != nil {
-			t.Fatal(err)
-		}
-		if file.SaveKey == nil {
-			continue // a save without a key is read with the legacy record itself
-		}
 		changedKey(r, "life/actors/*/steps/*/activity")
 		_, _, err = r.storageRuntime().readSave(slot)
 		if err == nil || !errors.As(err, &problem) || problem.damaged || !strings.Contains(problem.reason, "life/actors/*/steps/*/activity") {
@@ -712,29 +686,90 @@ func TestSaveProblemsSayOlderOrDamaged(t *testing.T) {
 	}
 }
 
-// Every hash of the legacy list still loads a save of its build: a v1 file without a key goes through the list and the
-// legacy key.
+// The saves of earlier builds kept in testdata/save-corpus/retired/<build>/ (real files, written by those builds): what a
+// build that no longer keeps old saves does with them (owner 28.11: «Старые сохранения не держим»).
+func retiredCorpus(t *testing.T) map[string][]byte {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join("testdata", "save-corpus", "retired", "*", "*.json.gz"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string][]byte{}
+	for _, file := range files {
+		f, err := os.Open(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		z, err := gzip.NewReader(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(z)
+		f.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[filepath.Base(filepath.Dir(file))+"/"+strings.TrimSuffix(filepath.Base(file), ".json.gz")] = data
+	}
+	if len(out) == 0 {
+		t.Fatal("no retired saves in testdata/save-corpus/retired")
+	}
+	return out
+}
+
+// Every retired save (a real file of an earlier build) is either loaded or refused with a clear reason: never a crash and
+// never «damaged» (the file is fine; the build changed), and the reason says what changed.
+func TestRetiredSavesGetAClearRefusal(t *testing.T) {
+	retired := retiredCorpus(t)
+	refused := 0
+	for _, name := range saveCorpusNames(retired) {
+		r, slot := corpusRuntime(t, retired[name])
+		_, _, err := r.storageRuntime().readSave(slot)
+		if err == nil {
+			continue // a build that still reads an old record loads it; the load is checked by the tests of the corpus
+		}
+		var problem saveProblem
+		if !errors.As(err, &problem) || problem.damaged || strings.TrimSpace(problem.reason) == "" {
+			t.Fatalf("%s: an old save must be refused clearly (not damaged, with its reason): %v", name, err)
+		}
+		refused++
+	}
+	if refused == 0 {
+		t.Log("this build still reads every retired save")
+	}
+}
+
+// The real keyless file of the build before the save key (retired/v1-3cdd0850/market-new): if this build still accepts a
+// content hash of its legacy list the file goes through the list and the legacy key and loads; if it refuses it, the
+// refusal is clear and names what changed. An unknown earlier build is refused clearly either way.
 func TestSaveLegacyContentHashesLoad(t *testing.T) {
-	corpus := saveCorpus(t)
+	retired := retiredCorpus(t)
 	var legacy []byte
-	for _, name := range saveCorpusNames(corpus) {
+	for _, name := range saveCorpusNames(retired) {
 		var file saveFile
-		if err := json.Unmarshal(corpus[name], &file); err != nil {
+		if err := json.Unmarshal(retired[name], &file); err != nil {
 			t.Fatal(err)
 		}
 		if file.SaveKey == nil && strings.HasSuffix(name, "/market-new") {
-			legacy = corpus[name]
+			legacy = retired[name]
 		}
 	}
 	if legacy == nil {
-		t.Fatal("no save of an earlier build without a key in the corpus")
+		t.Fatal("no real save of an earlier build without a key in retired/")
 	}
 	r, slot := corpusRuntime(t, legacy)
 	hashes := r.world.Config.SaveCompatibleHashes
 	if len(hashes) == 0 {
 		t.Fatal("no legacy content hashes")
 	}
-	for _, hash := range append(hashes, "not-an-earlier-build") {
+	clearRefusal := func(err error) saveProblem {
+		var problem saveProblem
+		if err == nil || !errors.As(err, &problem) || problem.damaged || strings.TrimSpace(problem.reason) == "" {
+			t.Fatalf("a refusal must be clear (not damaged, with its reason): %v", err)
+		}
+		return problem
+	}
+	for _, hash := range append(append([]string{}, hashes...), "not-an-earlier-build") {
 		var file map[string]json.RawMessage
 		if err := json.Unmarshal(legacy, &file); err != nil {
 			t.Fatal(err)
@@ -746,14 +781,15 @@ func TestSaveLegacyContentHashesLoad(t *testing.T) {
 		}
 		_, _, err := r.storageRuntime().readSave(slot)
 		if hash == "not-an-earlier-build" {
-			var problem saveProblem
-			if err == nil || !errors.As(err, &problem) || problem.damaged {
-				t.Fatalf("an unknown earlier build: %v", err)
-			}
+			clearRefusal(err)
 			continue
 		}
-		if err != nil {
-			t.Fatalf("legacy content %s: %v", hash, err)
+		if err == nil {
+			continue // this build still reads the legacy record: the file loaded
+		}
+		problem := clearRefusal(err)
+		if !strings.Contains(problem.reason, "changed") && !strings.Contains(problem.reason, "older") {
+			t.Fatalf("legacy content %s: the refusal does not say what changed: %q", hash, problem.reason)
 		}
 	}
 }

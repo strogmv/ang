@@ -684,6 +684,7 @@ func (r *Runtime) snapshotState() state {
 	s.Combat = r.state.Combat.Clone()
  s.CombatWorld=r.state.CombatWorld.Clone()
  s.Playable=r.state.Playable.Clone()
+ s.BuilderRun=r.state.BuilderRun.clone()
  s.Illumination=r.state.Illumination.Clone()
  s.Stealth=r.state.Stealth.Clone()
  s.CombatCare=r.state.CombatCare.Clone()

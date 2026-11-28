@@ -1,0 +1,1110 @@
+{
+    "grid_mm": 500,
+    "kinds": [
+        {
+            "id": "floor.concrete.a",
+            "model": "res://pieces/floor.concrete.a.glb",
+            "layer": "floor",
+            "footprint": {
+                "x": 0,
+                "y": 0,
+                "w": 2,
+                "h": 2
+            },
+            "height_mm": 160,
+            "mass_g": 0,
+            "rotations": [
+                0
+            ],
+            "volumes": [],
+            "cover": [
+                0,
+                0,
+                0,
+                0
+            ],
+            "passable": true,
+            "paint": [
+                {
+                    "rotation": 0,
+                    "color": "",
+                    "depth": "",
+                    "normal": "",
+                    "mask": ""
+                }
+            ],
+            "text_slots": [],
+            "edges": [
+                {
+                    "side": "north",
+                    "profile": "floor.1m.x",
+                    "points_mm": [
+                        [
+                            0,
+                            0,
+                            0
+                        ],
+                        [
+                            1000,
+                            0,
+                            0
+                        ]
+                    ]
+                },
+                {
+                    "side": "south",
+                    "profile": "floor.1m.x",
+                    "points_mm": [
+                        [
+                            0,
+                            1000,
+                            0
+                        ],
+                        [
+                            1000,
+                            1000,
+                            0
+                        ]
+                    ]
+                },
+                {
+                    "side": "west",
+                    "profile": "floor.1m.y",
+                    "points_mm": [
+                        [
+                            0,
+                            0,
+                            0
+                        ],
+                        [
+                            0,
+                            1000,
+                            0
+                        ]
+                    ]
+                },
+                {
+                    "side": "east",
+                    "profile": "floor.1m.y",
+                    "points_mm": [
+                        [
+                            1000,
+                            0,
+                            0
+                        ],
+                        [
+                            1000,
+                            1000,
+                            0
+                        ]
+                    ]
+                }
+            ],
+            "budget": {
+                "class": "small",
+                "triangles": 400,
+                "texture_size": 1024,
+                "disk_bytes": 1500000,
+                "vram_bytes": 4000000
+            },
+            "reason": "Bronze service crew maintains a continuous concrete surface; variant changes wear inside the same edge profile."
+        },
+        {
+            "id": "floor.concrete.b",
+            "model": "res://pieces/floor.concrete.b.glb",
+            "layer": "floor",
+            "footprint": {
+                "x": 0,
+                "y": 0,
+                "w": 2,
+                "h": 2
+            },
+            "height_mm": 160,
+            "mass_g": 0,
+            "rotations": [
+                0
+            ],
+            "volumes": [],
+            "cover": [
+                0,
+                0,
+                0,
+                0
+            ],
+            "passable": true,
+            "paint": [
+                {
+                    "rotation": 0,
+                    "color": "",
+                    "depth": "",
+                    "normal": "",
+                    "mask": ""
+                }
+            ],
+            "text_slots": [],
+            "edges": [
+                {
+                    "side": "north",
+                    "profile": "floor.1m.x",
+                    "points_mm": [
+                        [
+                            0,
+                            0,
+                            0
+                        ],
+                        [
+                            1000,
+                            0,
+                            0
+                        ]
+                    ]
+                },
+                {
+                    "side": "south",
+                    "profile": "floor.1m.x",
+                    "points_mm": [
+                        [
+                            0,
+                            1000,
+                            0
+                        ],
+                        [
+                            1000,
+                            1000,
+                            0
+                        ]
+                    ]
+                },
+                {
+                    "side": "west",
+                    "profile": "floor.1m.y",
+                    "points_mm": [
+                        [
+                            0,
+                            0,
+                            0
+                        ],
+                        [
+                            0,
+                            1000,
+                            0
+                        ]
+                    ]
+                },
+                {
+                    "side": "east",
+                    "profile": "floor.1m.y",
+                    "points_mm": [
+                        [
+                            1000,
+                            0,
+                            0
+                        ],
+                        [
+                            1000,
+                            1000,
+                            0
+                        ]
+                    ]
+                }
+            ],
+            "budget": {
+                "class": "small",
+                "triangles": 400,
+                "texture_size": 1024,
+                "disk_bytes": 1500000,
+                "vram_bytes": 4000000
+            },
+            "reason": "Bronze service crew maintains a continuous concrete surface; variant changes wear inside the same edge profile."
+        },
+        {
+            "id": "floor.grating.a",
+            "model": "res://pieces/floor.grating.a.glb",
+            "layer": "floor",
+            "footprint": {
+                "x": 0,
+                "y": 0,
+                "w": 2,
+                "h": 2
+            },
+            "height_mm": 160,
+            "mass_g": 0,
+            "rotations": [
+                0
+            ],
+            "volumes": [],
+            "cover": [
+                0,
+                0,
+                0,
+                0
+            ],
+            "passable": true,
+            "paint": [
+                {
+                    "rotation": 0,
+                    "color": "",
+                    "depth": "",
+                    "normal": "",
+                    "mask": ""
+                }
+            ],
+            "text_slots": [],
+            "edges": [
+                {
+                    "side": "north",
+                    "profile": "floor.1m.x",
+                    "points_mm": [
+                        [
+                            0,
+                            0,
+                            0
+                        ],
+                        [
+                            1000,
+                            0,
+                            0
+                        ]
+                    ]
+                },
+                {
+                    "side": "south",
+                    "profile": "floor.1m.x",
+                    "points_mm": [
+                        [
+                            0,
+                            1000,
+                            0
+                        ],
+                        [
+                            1000,
+                            1000,
+                            0
+                        ]
+                    ]
+                },
+                {
+                    "side": "west",
+                    "profile": "floor.1m.y",
+                    "points_mm": [
+                        [
+                            0,
+                            0,
+                            0
+                        ],
+                        [
+                            0,
+                            1000,
+                            0
+                        ]
+                    ]
+                },
+                {
+                    "side": "east",
+                    "profile": "floor.1m.y",
+                    "points_mm": [
+                        [
+                            1000,
+                            0,
+                            0
+                        ],
+                        [
+                            1000,
+                            1000,
+                            0
+                        ]
+                    ]
+                }
+            ],
+            "budget": {
+                "class": "small",
+                "triangles": 1200,
+                "texture_size": 1024,
+                "disk_bytes": 1500000,
+                "vram_bytes": 4000000
+            },
+            "reason": "Bronze service crew maintains a continuous grating surface; variant changes wear inside the same edge profile."
+        },
+        {
+            "id": "floor.grating.b",
+            "model": "res://pieces/floor.grating.b.glb",
+            "layer": "floor",
+            "footprint": {
+                "x": 0,
+                "y": 0,
+                "w": 2,
+                "h": 2
+            },
+            "height_mm": 160,
+            "mass_g": 0,
+            "rotations": [
+                0
+            ],
+            "volumes": [],
+            "cover": [
+                0,
+                0,
+                0,
+                0
+            ],
+            "passable": true,
+            "paint": [
+                {
+                    "rotation": 0,
+                    "color": "",
+                    "depth": "",
+                    "normal": "",
+                    "mask": ""
+                }
+            ],
+            "text_slots": [],
+            "edges": [
+                {
+                    "side": "north",
+                    "profile": "floor.1m.x",
+                    "points_mm": [
+                        [
+                            0,
+                            0,
+                            0
+                        ],
+                        [
+                            1000,
+                            0,
+                            0
+                        ]
+                    ]
+                },
+                {
+                    "side": "south",
+                    "profile": "floor.1m.x",
+                    "points_mm": [
+                        [
+                            0,
+                            1000,
+                            0
+                        ],
+                        [
+                            1000,
+                            1000,
+                            0
+                        ]
+                    ]
+                },
+                {
+                    "side": "west",
+                    "profile": "floor.1m.y",
+                    "points_mm": [
+                        [
+                            0,
+                            0,
+                            0
+                        ],
+                        [
+                            0,
+                            1000,
+                            0
+                        ]
+                    ]
+                },
+                {
+                    "side": "east",
+                    "profile": "floor.1m.y",
+                    "points_mm": [
+                        [
+                            1000,
+                            0,
+                            0
+                        ],
+                        [
+                            1000,
+                            1000,
+                            0
+                        ]
+                    ]
+                }
+            ],
+            "budget": {
+                "class": "small",
+                "triangles": 1200,
+                "texture_size": 1024,
+                "disk_bytes": 1500000,
+                "vram_bytes": 4000000
+            },
+            "reason": "Bronze service crew maintains a continuous grating surface; variant changes wear inside the same edge profile."
+        },
+        {
+            "id": "bridge.span",
+            "model": "res://pieces/bridge.span.glb",
+            "layer": "structure",
+            "footprint": {
+                "x": 0,
+                "y": 0,
+                "w": 8,
+                "h": 8
+            },
+            "height_mm": 1100,
+            "mass_g": 0,
+            "rotations": [
+                0
+            ],
+            "volumes": [
+                {
+                    "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "w": 8,
+                        "h": 1
+                    },
+                    "bottom_mm": 0,
+                    "top_mm": 1100,
+                    "blocks_movement": true
+                },
+                {
+                    "rect": {
+                        "x": 0,
+                        "y": 7,
+                        "w": 8,
+                        "h": 1
+                    },
+                    "bottom_mm": 0,
+                    "top_mm": 1100,
+                    "blocks_movement": true
+                }
+            ],
+            "cover": [
+                0,
+                1,
+                0,
+                1
+            ],
+            "passable": false,
+            "paint": [
+                {
+                    "rotation": 0,
+                    "color": "",
+                    "depth": "",
+                    "normal": "",
+                    "mask": ""
+                }
+            ],
+            "text_slots": [],
+            "edges": [
+                {
+                    "side": "west",
+                    "profile": "span.join",
+                    "points_mm": [
+                        [
+                            0,
+                            0,
+                            0
+                        ],
+                        [
+                            0,
+                            4000,
+                            0
+                        ]
+                    ]
+                },
+                {
+                    "side": "east",
+                    "profile": "span.join",
+                    "points_mm": [
+                        [
+                            4000,
+                            0,
+                            0
+                        ],
+                        [
+                            4000,
+                            4000,
+                            0
+                        ]
+                    ]
+                }
+            ],
+            "budget": {
+                "class": "large",
+                "triangles": 12000,
+                "texture_size": 2048,
+                "disk_bytes": 2000000,
+                "vram_bytes": 6000000
+            },
+            "reason": "Four-metre bolted steel service span carries cargo between hall landings; integral guardrails protect both channel edges."
+        },
+        {
+            "id": "bridge.support",
+            "model": "res://pieces/bridge.support.glb",
+            "layer": "structure",
+            "footprint": {
+                "x": 0,
+                "y": 0,
+                "w": 1,
+                "h": 1
+            },
+            "height_mm": 1100,
+            "mass_g": 0,
+            "rotations": [
+                0
+            ],
+            "volumes": [
+                {
+                    "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "w": 1,
+                        "h": 1
+                    },
+                    "bottom_mm": -2500,
+                    "top_mm": 1100,
+                    "blocks_movement": true
+                }
+            ],
+            "cover": [
+                1,
+                1,
+                1,
+                1
+            ],
+            "passable": false,
+            "paint": [
+                {
+                    "rotation": 0,
+                    "color": "",
+                    "depth": "",
+                    "normal": "",
+                    "mask": ""
+                }
+            ],
+            "text_slots": [],
+            "edges": [],
+            "budget": {
+                "class": "small",
+                "triangles": 1300,
+                "texture_size": 1024,
+                "disk_bytes": 1500000,
+                "vram_bytes": 4000000
+            },
+            "reason": "Flanged load-bearing steel post transfers the span load to the channel structure 2.5 m below; rail upright continues above the deck."
+        },
+        {
+            "id": "crate.cube",
+            "model": "res://pieces/crate.cube.glb",
+            "layer": "prop",
+            "footprint": {
+                "x": 0,
+                "y": 0,
+                "w": 1,
+                "h": 1
+            },
+            "height_mm": 500,
+            "mass_g": 8200,
+            "rotations": [
+                0,
+                90
+            ],
+            "volumes": [
+                {
+                    "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "w": 1,
+                        "h": 1
+                    },
+                    "bottom_mm": 0,
+                    "top_mm": 500,
+                    "blocks_movement": true
+                }
+            ],
+            "cover": [
+                1,
+                1,
+                1,
+                1
+            ],
+            "passable": false,
+            "paint": [
+                {
+                    "rotation": 0,
+                    "color": "",
+                    "depth": "",
+                    "normal": "",
+                    "mask": ""
+                },
+                {
+                    "rotation": 90,
+                    "color": "",
+                    "depth": "",
+                    "normal": "",
+                    "mask": ""
+                }
+            ],
+            "text_slots": [],
+            "edges": [],
+            "budget": {
+                "class": "small",
+                "triangles": 1400,
+                "texture_size": 1024,
+                "disk_bytes": 1500000,
+                "vram_bytes": 4000000
+            },
+            "reason": "Closed standard cargo cassette with its lid, Bronze transfer crew, tools/sealed supplies awaiting collection; dimensions and empty mass from standard-cargo-kit/v1/catalog.json."
+        },
+        {
+            "id": "crate.half",
+            "model": "res://pieces/crate.half.glb",
+            "layer": "prop",
+            "footprint": {
+                "x": 0,
+                "y": 0,
+                "w": 2,
+                "h": 1
+            },
+            "height_mm": 500,
+            "mass_g": 14200,
+            "rotations": [
+                0,
+                90
+            ],
+            "volumes": [
+                {
+                    "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "w": 2,
+                        "h": 1
+                    },
+                    "bottom_mm": 0,
+                    "top_mm": 500,
+                    "blocks_movement": true
+                }
+            ],
+            "cover": [
+                1,
+                1,
+                1,
+                1
+            ],
+            "passable": false,
+            "paint": [
+                {
+                    "rotation": 0,
+                    "color": "",
+                    "depth": "",
+                    "normal": "",
+                    "mask": ""
+                },
+                {
+                    "rotation": 90,
+                    "color": "",
+                    "depth": "",
+                    "normal": "",
+                    "mask": ""
+                }
+            ],
+            "text_slots": [],
+            "edges": [],
+            "budget": {
+                "class": "small",
+                "triangles": 1400,
+                "texture_size": 1024,
+                "disk_bytes": 1500000,
+                "vram_bytes": 4000000
+            },
+            "reason": "Closed standard cargo cassette with its lid, Bronze transfer crew, tools/sealed supplies awaiting collection; dimensions and empty mass from standard-cargo-kit/v1/catalog.json."
+        },
+        {
+            "id": "crate.large",
+            "model": "res://pieces/crate.large.glb",
+            "layer": "prop",
+            "footprint": {
+                "x": 0,
+                "y": 0,
+                "w": 3,
+                "h": 1
+            },
+            "height_mm": 950,
+            "mass_g": 31000,
+            "rotations": [
+                0,
+                90
+            ],
+            "volumes": [
+                {
+                    "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "w": 3,
+                        "h": 1
+                    },
+                    "bottom_mm": 0,
+                    "top_mm": 950,
+                    "blocks_movement": true
+                }
+            ],
+            "cover": [
+                1,
+                1,
+                1,
+                1
+            ],
+            "passable": false,
+            "paint": [
+                {
+                    "rotation": 0,
+                    "color": "",
+                    "depth": "",
+                    "normal": "",
+                    "mask": ""
+                },
+                {
+                    "rotation": 90,
+                    "color": "",
+                    "depth": "",
+                    "normal": "",
+                    "mask": ""
+                }
+            ],
+            "text_slots": [],
+            "edges": [],
+            "budget": {
+                "class": "medium",
+                "triangles": 3200,
+                "texture_size": 1024,
+                "disk_bytes": 1500000,
+                "vram_bytes": 4000000
+            },
+            "reason": "Closed standard cargo cassette with its lid, Bronze transfer crew, tools/sealed supplies awaiting collection; dimensions and empty mass from standard-cargo-kit/v1/catalog.json."
+        },
+        {
+            "id": "container.tall",
+            "model": "res://pieces/container.tall.glb",
+            "layer": "prop",
+            "footprint": {
+                "x": 0,
+                "y": 0,
+                "w": 3,
+                "h": 1
+            },
+            "height_mm": 1900,
+            "mass_g": 62000,
+            "rotations": [
+                0,
+                90
+            ],
+            "volumes": [
+                {
+                    "rect": {
+                        "x": 0,
+                        "y": 0,
+                        "w": 3,
+                        "h": 1
+                    },
+                    "bottom_mm": 0,
+                    "top_mm": 1900,
+                    "blocks_movement": true
+                }
+            ],
+            "cover": [
+                2,
+                2,
+                2,
+                2
+            ],
+            "passable": false,
+            "paint": [
+                {
+                    "rotation": 0,
+                    "color": "",
+                    "depth": "",
+                    "normal": "",
+                    "mask": ""
+                },
+                {
+                    "rotation": 90,
+                    "color": "",
+                    "depth": "",
+                    "normal": "",
+                    "mask": ""
+                }
+            ],
+            "text_slots": [],
+            "edges": [],
+            "budget": {
+                "class": "medium",
+                "triangles": 4900,
+                "texture_size": 1024,
+                "disk_bytes": 1500000,
+                "vram_bytes": 4000000
+            },
+            "reason": "Two closed standard large cargo cassettes, 2 × (1500×500×950 mm, 31 kg), locked vertically with cargo.corner clamps; 1.9 m sealed cargo waiting for the pickup crew."
+        },
+        {
+            "id": "lamp.post",
+            "model": "res://pieces/lamp.post.glb",
+            "layer": "structure",
+            "footprint": {
+                "x": 0,
+                "y": 0,
+                "w": 1,
+                "h": 1
+            },
+            "height_mm": 3200,
+            "mass_g": 0,
+            "rotations": [
+                0
+            ],
+            "volumes": [],
+            "cover": [
+                0,
+                0,
+                0,
+                0
+            ],
+            "passable": true,
+            "paint": [
+                {
+                    "rotation": 0,
+                    "color": "",
+                    "depth": "",
+                    "normal": "",
+                    "mask": ""
+                }
+            ],
+            "text_slots": [],
+            "edges": [],
+            "budget": {
+                "class": "small",
+                "triangles": 1400,
+                "texture_size": 1024,
+                "disk_bytes": 1500000,
+                "vram_bytes": 4000000
+            },
+            "reason": "A shielded work lamp fixed to the guard support; 24 V supply from the left hall distribution box, supported cable along the north span rail, conduit clamps at each upright; service from the clear deck."
+        }
+    ],
+    "levels": [
+        {
+            "id": "level.pilot_bridge",
+            "seed": 27112026,
+            "width": 48,
+            "depth": 28,
+            "fog_band_cells": 3,
+            "floors": [
+                {
+                    "rect": {
+                        "x": 4,
+                        "y": 6,
+                        "w": 8,
+                        "h": 16
+                    },
+                    "kinds": [
+                        "floor.concrete.a",
+                        "floor.concrete.b"
+                    ]
+                },
+                {
+                    "rect": {
+                        "x": 36,
+                        "y": 6,
+                        "w": 8,
+                        "h": 16
+                    },
+                    "kinds": [
+                        "floor.concrete.a",
+                        "floor.concrete.b"
+                    ]
+                },
+                {
+                    "rect": {
+                        "x": 12,
+                        "y": 10,
+                        "w": 24,
+                        "h": 8
+                    },
+                    "kinds": [
+                        "floor.grating.a",
+                        "floor.grating.b"
+                    ]
+                }
+            ],
+            "fixed": [
+                {
+                    "id": "span.0",
+                    "kind": "bridge.span",
+                    "at": {
+                        "x": 12,
+                        "y": 10
+                    },
+                    "rotation": 0,
+                    "reason": "Service bridge, Bronze cargo crew; span-end bolted flanges meet exactly on the 500 mm grid."
+                },
+                {
+                    "id": "span.1",
+                    "kind": "bridge.span",
+                    "at": {
+                        "x": 20,
+                        "y": 10
+                    },
+                    "rotation": 0,
+                    "reason": "Service bridge, Bronze cargo crew; span-end bolted flanges meet exactly on the 500 mm grid."
+                },
+                {
+                    "id": "span.2",
+                    "kind": "bridge.span",
+                    "at": {
+                        "x": 28,
+                        "y": 10
+                    },
+                    "rotation": 0,
+                    "reason": "Service bridge, Bronze cargo crew; span-end bolted flanges meet exactly on the 500 mm grid."
+                },
+                {
+                    "id": "support.12.10",
+                    "kind": "bridge.support",
+                    "at": {
+                        "x": 12,
+                        "y": 10
+                    },
+                    "rotation": 0,
+                    "reason": "Supported span joint on the protected channel edge, outside the cargo and pedestrian lanes."
+                },
+                {
+                    "id": "support.12.17",
+                    "kind": "bridge.support",
+                    "at": {
+                        "x": 12,
+                        "y": 17
+                    },
+                    "rotation": 0,
+                    "reason": "Supported span joint on the protected channel edge, outside the cargo and pedestrian lanes."
+                },
+                {
+                    "id": "support.20.10",
+                    "kind": "bridge.support",
+                    "at": {
+                        "x": 20,
+                        "y": 10
+                    },
+                    "rotation": 0,
+                    "reason": "Supported span joint on the protected channel edge, outside the cargo and pedestrian lanes."
+                },
+                {
+                    "id": "support.20.17",
+                    "kind": "bridge.support",
+                    "at": {
+                        "x": 20,
+                        "y": 17
+                    },
+                    "rotation": 0,
+                    "reason": "Supported span joint on the protected channel edge, outside the cargo and pedestrian lanes."
+                },
+                {
+                    "id": "support.28.10",
+                    "kind": "bridge.support",
+                    "at": {
+                        "x": 28,
+                        "y": 10
+                    },
+                    "rotation": 0,
+                    "reason": "Supported span joint on the protected channel edge, outside the cargo and pedestrian lanes."
+                },
+                {
+                    "id": "support.28.17",
+                    "kind": "bridge.support",
+                    "at": {
+                        "x": 28,
+                        "y": 17
+                    },
+                    "rotation": 0,
+                    "reason": "Supported span joint on the protected channel edge, outside the cargo and pedestrian lanes."
+                },
+                {
+                    "id": "support.35.10",
+                    "kind": "bridge.support",
+                    "at": {
+                        "x": 35,
+                        "y": 10
+                    },
+                    "rotation": 0,
+                    "reason": "Supported span joint on the protected channel edge, outside the cargo and pedestrian lanes."
+                },
+                {
+                    "id": "support.35.17",
+                    "kind": "bridge.support",
+                    "at": {
+                        "x": 35,
+                        "y": 17
+                    },
+                    "rotation": 0,
+                    "reason": "Supported span joint on the protected channel edge, outside the cargo and pedestrian lanes."
+                },
+                {
+                    "id": "lamp.1",
+                    "kind": "lamp.post",
+                    "at": {
+                        "x": 12,
+                        "y": 10
+                    },
+                    "rotation": 0,
+                    "reason": "Left hall 24 V distribution feeds the shielded bridge work lamp through a rail-mounted clamped conduit."
+                }
+            ],
+            "clusters": [
+                {
+                    "kinds": [
+                        "container.tall",
+                        "crate.large",
+                        "crate.half",
+                        "crate.cube"
+                    ],
+                    "count": 4,
+                    "area": {
+                        "x": 15,
+                        "y": 11,
+                        "w": 18,
+                        "h": 3
+                    },
+                    "gap_cells": 1,
+                    "max_attempts": 1024
+                },
+                {
+                    "kinds": [
+                        "crate.half",
+                        "crate.large"
+                    ],
+                    "count": 2,
+                    "area": {
+                        "x": 15,
+                        "y": 16,
+                        "w": 18,
+                        "h": 1
+                    },
+                    "gap_cells": 0,
+                    "max_attempts": 1024
+                }
+            ],
+            "route": {
+                "x": 6,
+                "y": 14,
+                "w": 36,
+                "h": 2
+            },
+            "spawn": {
+                "x": 8,
+                "y": 14
+            },
+            "goal": {
+                "x": 40,
+                "y": 14
+            },
+            "budget": {
+                "class": "large",
+                "triangles": 300000,
+                "texture_size": 2048,
+                "disk_bytes": 52428800,
+                "vram_bytes": 134217728
+            }
+        }
+    ]
+}

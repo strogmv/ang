@@ -267,6 +267,8 @@ func (r *Runtime) sendLifeState(c *connection) {
 	terrain := v.world.Terrain
 	msg := &pb.PocGameState{Epoch: s.Epoch, Tick: s.Tick, GameSeconds: s.Life.Seconds, Seed: s.Seed, Paused: s.Paused, Speed: s.Speed, PlayerX: int32(s.Player.X), PlayerY: int32(s.Player.Y), PlayerName: s.PlayerName, Width: int32(len(terrain[0])), Height: int32(len(terrain)), Terrain: terrain, Active: s.Active, ContentHash: r.world.ContentHash, SimTimeNs: r.simNS(), MotionStartNs: s.MoveStartNS, MovementStepNs: r.lifeActorDurationNS(playerActorID, r.lifeHeroMoveTicks()), LastMoveSeq: s.LastMoveSeq, ServerTickHz: r.tickHz, ServerStepUs: r.stepUS, ServerUptimeMs: time.Since(r.started).Milliseconds(), ServerLagMs: r.lagMS}
 <<ANG if .GodotSettings ANG>> msg.Locale=r.validLocale(c.locale) <<ANG end ANG>>
+	r.appendPieces(msg)
+ r.appendBuilder(msg)
 	for _, at := range s.Path {
 		msg.Path = append(msg.Path, &pb.PocPoint{X: int32(at.X), Y: int32(at.Y)})
 	}
@@ -427,6 +429,8 @@ func (r *Runtime) sendLifeState(c *connection) {
 	r.send(c, &pb.ServerMessage{Msg: &pb.ServerMessage_GameState{GameState: msg}})
 }
 func (r *Runtime) lifeCommand(q *pb.PocLifeCommand) error {
+ if q.Action=="pieces_fight" {return r.pieceCommand(q)}
+ if q.Action=="builder_use" {return r.builderCommand(q)}
  if q.Action == "developer_view" { return r.developerCommand(q) }
  if r.state.Memory.Opening && q.Action != "conversation_choice" && q.Action != "conversation_leave" && q.Action != "rate" {
   return textError{Key: "error.encounter.unavailable"}

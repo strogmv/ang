@@ -200,6 +200,9 @@ func (r *Runtime) prepareLocationSDK() error {
 }
 
 func (r *Runtime) newGameWorld(scenario string) (worldData, string, error) {
+	if strings.HasPrefix(scenario,"builder:"){if !r.allowDeveloper||r.canonicalWorld.LevelBuilder==nil{return worldData{},"",errors.New("builder levels require developer mode")};id:=strings.TrimPrefix(scenario,"builder:");d,ok:=r.canonicalWorld.LevelBuilder.Level(id);if !ok{return worldData{},"",errors.New("unknown builder level")};w:=r.canonicalWorld;w.Config.Seed=int64(d.Seed);w.Config.LevelID=id;return w,scenario,nil}
+ if strings.HasPrefix(scenario,"pieces:") {if !r.allowDeveloper{return worldData{},"",errors.New("pieces levels require developer mode")};id:=pieceScenario(scenario);if r.canonicalWorld.PaintedPieces==nil{return worldData{},"",errors.New("no piece catalog")};def,ok:=r.canonicalWorld.PaintedPieces.Level(id);if !ok{return worldData{},"",errors.New("unknown pieces level")};w,err:=r.pieceWorld(id,def.Seed);return w,scenario,err}
+
  if strings.HasPrefix(scenario,"life:"){for _,world:=range r.playableWorlds{if "life:"+world.PlayableID==scenario{return world,"",nil}};return worldData{},"",errors.New("unknown playable scene")}
 	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(scenario)), "sdk") {
 		if scenario != strings.TrimSpace(scenario) || !strings.HasPrefix(scenario, "sdk:") {
@@ -237,9 +240,11 @@ func (r *Runtime) savedWorldRuntime(layout string) (*Runtime, error) {
 	return &Runtime{world: world}, nil
 }
 func (r *Runtime) storageRuntime() *Runtime {
-	return &Runtime{data: r.data, world: r.canonicalWorld, canonicalWorld: r.canonicalWorld, sdkWorlds: r.sdkWorlds,playableWorlds:r.playableWorlds}
+	return &Runtime{data: r.data, world: r.canonicalWorld, canonicalWorld: r.canonicalWorld, sdkWorlds: r.sdkWorlds,playableWorlds:r.playableWorlds,allowDeveloper:r.allowDeveloper}
 }
 func (r *Runtime) validateSDKSave(s state) error {
+	if strings.HasPrefix(s.SDKLayout,"builder:"){return r.validateBuilderSave(s)}
+ if strings.HasPrefix(s.SDKLayout,"pieces:"){return r.validatePieceSave(s)}
 	if s.SDKLayout == "" {
 		return nil
 	}
@@ -290,11 +295,15 @@ func (l sdkLevel) lifeGates() []behavior.LifeGate {
 }
 
 func(r *Runtime)savedWorldForState(s state)(worldData,error){
+ if strings.HasPrefix(s.SDKLayout,"builder:"){if !r.allowDeveloper||s.Builder==nil{return worldData{},errors.New("builder save requires developer mode and snapshot")};c,l,err:=s.Builder.Restore();if err!=nil{return worldData{},err};return r.builderWorldFromLayout(c,l)}
+ if strings.HasPrefix(s.SDKLayout,"pieces:"){if !r.allowDeveloper{return worldData{},errors.New("piece saves require developer mode")};return r.pieceWorld(pieceScenario(s.SDKLayout),uint64(s.Seed))}
  if s.Playable.ID==""{return r.savedWorld(s.SDKLayout)}
  if s.SDKLayout!=""{return worldData{},errors.New("mixed scene and SDK save")}
  w,ok:=r.playableWorlds[s.Playable.ID];if !ok{return worldData{},errors.New("unknown saved playable scene")};return w,nil
 }
 func(r *Runtime)savedWorldRuntimeForState(s state)(*Runtime,error){
+ if strings.HasPrefix(s.SDKLayout,"pieces:")||strings.HasPrefix(s.SDKLayout,"builder:"){world,err:=r.savedWorldForState(s);if err!=nil{return nil,err};return &Runtime{world:world,allowDeveloper:r.allowDeveloper},nil}
+
  if s.Playable.ID==""{return r.savedWorldRuntime(s.SDKLayout)}
  w,err:=r.savedWorldForState(s);if err!=nil{return nil,err};return &Runtime{world:w},nil
 }

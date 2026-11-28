@@ -79,7 +79,36 @@ func readEdgeFog(world cue.Value, c Compiled) (*EdgeFog, error) {
 	if err := d.Decode(&out); err != nil {
 		return nil, fmt.Errorf("world.edge_fog: %w", err)
 	}
-	known := func(id string) bool { _, ok := life.Locations[id]; return ok }
+	// The level builder's generated levels are levels like any other: they exist only on the server (assembled by seed), so
+	// the fog cannot be measured from a Life location here; but each must name its fog in world.edge_fog.levels (with the
+	// reason) and must have a walkable floor in its blocks for the edge to be measured from at run time.
+	builderLevels := map[string]bool{}
+	if c.LevelBuilder != nil {
+		for _, level := range c.LevelBuilder.Levels {
+			builderLevels[level.ID] = true
+			floor := false
+			for _, node := range level.Nodes {
+				if kind, ok := c.LevelBuilder.Kind(node.Kind); ok {
+					for _, variant := range kind.Variants {
+						for _, surface := range variant.Surfaces {
+							floor = floor || surface.Walkable
+						}
+					}
+				}
+			}
+			if !floor {
+				return nil, fmt.Errorf("world.edge_fog: builder level %s has no walkable surface: its fog has no edge to start from", level.ID)
+			}
+			listed := false
+			for _, own := range out.Levels {
+				listed = listed || own.LevelID == level.ID
+			}
+			if !listed {
+				return nil, fmt.Errorf("world.edge_fog: builder level %s has no fog entry — every level carries its fog (a rule of the whole game, owner 16.11)", level.ID)
+			}
+		}
+	}
+	known := func(id string) bool { _, ok := life.Locations[id]; return ok || builderLevels[id] }
 	if err := checkEdgeFog(out, known); err != nil {
 		return nil, fmt.Errorf("world.edge_fog: %w", err)
 	}
