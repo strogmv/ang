@@ -36,8 +36,13 @@ type Wardrobe struct {
 // WardrobeBody: a base body, its heads (an old head names when its age marks start and are full) and hair styles (on which
 // heads), the materials of its own surfaces.
 type WardrobeBody struct {
-	ID        string                  `json:"id"`
-	Sex       string                  `json:"sex"`
+	ID  string `json:"id"`
+	Sex string `json:"sex"`
+	// Ages: the ages of the people who may have this body (a crowd rule's body pick by the person's age); none: any age.
+	Ages *WardrobeAges `json:"ages,omitempty"`
+	// ArmOutDeg: the arms turned this many degrees away from the body in every stance (a body whose hips are wider than the clips' rig: a
+	// hand at the side must not come through the trousers); the client applies it over the clip (actor_looks.gd apply_arm_out).
+	ArmOutDeg *float64                `json:"arm_out_deg,omitempty"`
 	Heads     map[string]WardrobeHead `json:"heads"`
 	Hair      map[string]WardrobeHair `json:"hair"`
 	Materials map[string]LookMaterial `json:"materials"`
@@ -46,8 +51,16 @@ type WardrobeBody struct {
 
 // WardrobeHead: a face of a body.
 type WardrobeHead struct {
+	// Ages: the ages of the people who may have this face (the constructor: a young face on a young body); none: any age.
+	Ages   *WardrobeAges   `json:"ages,omitempty"`
 	Ageing *WardrobeAgeing `json:"ageing,omitempty"`
 	Note   string          `json:"note"`
+}
+
+// WardrobeAges: an age range of a body or a head (constructor v1).
+type WardrobeAges struct {
+	From int64 `json:"from"`
+	To   int64 `json:"to"`
 }
 
 // WardrobeAgeing: the ages the head's age marks start and are full (the old skin painting in its second UV).
@@ -66,17 +79,29 @@ type WardrobeHair struct {
 // is the clothing SDK's (world.clothing garments, one state per layer); here only the view: slots, draw layer, covered regions,
 // the bodies it is fitted on, render materials, motion, and which garment layer each of its surfaces shows.
 type WardrobeItem struct {
-	ID        string                  `json:"id"`
-	Items     []string                `json:"items"`
-	Surfaces  map[string]string       `json:"surfaces"`
-	Slots     []string                `json:"slots"`
-	Layer     string                  `json:"layer"`
-	Covers    []string                `json:"covers"`
+	ID       string            `json:"id"`
+	Items    []string          `json:"items"`
+	Surfaces map[string]string `json:"surfaces"`
+	Slots    []string          `json:"slots"`
+	Layer    string            `json:"layer"`
+	Covers   []string          `json:"covers"`
+	// CoversOn: the regions the item hides on a body whose build differs from the common list (the constructor's MetaHuman bodies:
+	// each has its own region faces; art-source/clothing/v1/tools/covers_cue.py writes the lists from the build's record). A body
+	// named here is checked against its own list, not Covers.
+	CoversOn  map[string][]string     `json:"covers_on,omitempty"`
 	Bodies    []string                `json:"bodies"`
 	Materials map[string]LookMaterial `json:"materials"`
 	Motion    *WardrobeMotion         `json:"motion,omitempty"`
 	HidesHair bool                    `json:"hides_hair,omitempty"`
 	Note      string                  `json:"note"`
+}
+
+// itemCovers: the regions an item hides on a body: the body's own list (covers_on) or the common one.
+func itemCovers(it WardrobeItem, body string) []string {
+	if l, ok := it.CoversOn[body]; ok {
+		return l
+	}
+	return it.Covers
 }
 
 // wardrobeWorld: what the wardrobe hangs off in the world — the clothing SDK's garments (their layer ids) and the physical
@@ -120,7 +145,11 @@ type WardrobeMotion struct {
 
 // OutfitRule is world.art.outfit_rules[name] (see wardrobe.cue).
 type OutfitRule struct {
-	Body    string                             `json:"body"`
+	Body string `json:"body"`
+	// Bodies: the constructor's body set of a crowd rule {body: share}; each person gets one by the hash of his id (and his age:
+	// bodies and heads of other ages are left out). Body is then one of them (the default); the choices of the rule are valid
+	// on every body of the set, the body shapes are not used (the build is the body).
+	Bodies  map[string]int64                   `json:"bodies,omitempty"`
 	Caste   string                             `json:"caste"`
 	Heads   map[string]int64                   `json:"heads"`
 	Hair    map[string]int64                   `json:"hair"`
@@ -286,6 +315,9 @@ func checkWardrobe(root string, a Art, person func(string) bool, ww wardrobeWorl
 				}
 			}
 		}
+		if b.ArmOutDeg != nil && (math.IsNaN(*b.ArmOutDeg) || *b.ArmOutDeg < 0 || *b.ArmOutDeg > 20) {
+			return fmt.Errorf("art.wardrobe.bodies %s: arm_out_deg 0..20", id)
+		}
 		if err := checkMaterialNumbers("art.wardrobe.bodies "+id, b.Materials); err != nil {
 			return err
 		}
@@ -344,6 +376,11 @@ func checkWardrobe(root string, a Art, person func(string) bool, ww wardrobeWorl
 		if len(it.Bodies) == 0 {
 			return fmt.Errorf("%s: name the bodies it is fitted on", where)
 		}
+		for bid := range it.CoversOn {
+			if !contains(it.Bodies, bid) {
+				return fmt.Errorf("%s: covers_on names body %q, which the item is not fitted on", where, bid)
+			}
+		}
 		for _, bid := range it.Bodies {
 			b, ok := w.Bodies[bid]
 			if !ok {
@@ -387,7 +424,7 @@ func checkWardrobe(root string, a Art, person func(string) bool, ww wardrobeWorl
 					return fmt.Errorf("%s: surfaces names %q, not a surface of it in the record on body %s", where, s, bid)
 				}
 			}
-			for _, r := range it.Covers {
+			for _, r := range itemCovers(it, bid) {
 				if !contains(rb.Regions, r) {
 					return fmt.Errorf("%s: covers %q, not a region of body %s", where, r, bid)
 				}
@@ -527,7 +564,7 @@ func checkOutfitItems(where, body string, items []string, w *Wardrobe) error {
 	}
 	covered := map[string]bool{}
 	for _, id := range items {
-		for _, r := range w.Items[id].Covers {
+		for _, r := range itemCovers(w.Items[id], body) {
 			covered[r] = true
 		}
 	}
@@ -559,6 +596,47 @@ func checkOutfitColours(where, body string, items []string, w *Wardrobe, rec war
 // checkOutfitRule: the body, heads and hair are the wardrobe's and the record's; every choice of the rule (wear + one option of
 // each group) is a valid outfit; shares 0..100 with a positive sum; colours name zones some choice wears; ages ascend.
 func checkOutfitRule(name string, r OutfitRule, w *Wardrobe, rec wardrobeRecord) error {
+	if len(r.Bodies) == 0 {
+		return checkOutfitRuleBody(name, r, w, rec)
+	}
+	where := "art.outfit_rules " + name
+	if _, ok := r.Bodies[r.Body]; !ok {
+		return fmt.Errorf("%s: body %q must be one of the rule's bodies", where, r.Body)
+	}
+	if len(r.Shapes) > 0 {
+		return fmt.Errorf("%s: a rule with a body set has no body shapes (the build is the body)", where)
+	}
+	total := int64(0)
+	sex := ""
+	for _, id := range sortedKeys(r.Bodies) {
+		share := r.Bodies[id]
+		if share < 0 || share > 100 {
+			return fmt.Errorf("%s: bodies %s: share 0..100", where, id)
+		}
+		total += share
+		b, ok := w.Bodies[id]
+		if !ok {
+			return fmt.Errorf("%s: unknown body %q", where, id)
+		}
+		if sex != "" && sex != b.Sex {
+			return fmt.Errorf("%s: the bodies of one rule are of one sex (%s is %s, the others %s)", where, id, b.Sex, sex)
+		}
+		sex = b.Sex
+		one := r
+		one.Body = id
+		one.Bodies = nil
+		if err := checkOutfitRuleBody(name+" on body "+id, one, w, rec); err != nil {
+			return err
+		}
+	}
+	if total <= 0 {
+		return fmt.Errorf("%s: bodies: the shares add up to nothing", where)
+	}
+	return nil
+}
+
+// checkOutfitRuleBody: checkOutfitRule for one body.
+func checkOutfitRuleBody(name string, r OutfitRule, w *Wardrobe, rec wardrobeRecord) error {
 	where := "art.outfit_rules " + name
 	b, ok := w.Bodies[r.Body]
 	if !ok {
@@ -771,6 +849,9 @@ func clientWardrobe(a Art) (map[string]any, []map[string]any, []map[string]any) 
 		heads := make([]map[string]any, 0, len(b.Heads))
 		for _, h := range sortedKeys(b.Heads) {
 			row := map[string]any{"id": h}
+			if g := b.Heads[h].Ages; g != nil {
+				row["ages"] = map[string]int64{"from": g.From, "to": g.To}
+			}
 			if g := b.Heads[h].Ageing; g != nil {
 				row["ageing"] = map[string]int64{"from_age": g.FromAge, "full_age": g.FullAge}
 			}
@@ -780,13 +861,20 @@ func clientWardrobe(a Art) (map[string]any, []map[string]any, []map[string]any) 
 		for _, st := range sortedKeys(b.Hair) {
 			hair = append(hair, map[string]any{"id": st, "heads": b.Hair[st].Heads})
 		}
-		bodies = append(bodies, map[string]any{"id": id, "sex": b.Sex, "pack": "res://actors-assets/wardrobe/" + id + ".scn",
-			"heads": heads, "hair": hair, "materials": b.Materials})
+		row := map[string]any{"id": id, "sex": b.Sex, "pack": "res://actors-assets/wardrobe/" + id + ".scn",
+			"heads": heads, "hair": hair, "materials": b.Materials}
+		if b.Ages != nil {
+			row["ages"] = map[string]int64{"from": b.Ages.From, "to": b.Ages.To}
+		}
+		if b.ArmOutDeg != nil {
+			row["arm_out_deg"] = *b.ArmOutDeg
+		}
+		bodies = append(bodies, row)
 	}
 	items := make([]map[string]any, 0, len(w.Items))
 	for _, id := range sortedKeys(w.Items) {
 		it := w.Items[id]
-		row := map[string]any{"id": id, "slots": it.Slots, "layer": it.Layer, "covers": it.Covers, "materials": it.Materials,
+		row := map[string]any{"id": id, "slots": it.Slots, "layer": it.Layer, "covers": it.Covers, "covers_on": it.CoversOn, "materials": it.Materials,
 			"bodies": it.Bodies, "items": it.Items, "surfaces": it.Surfaces}
 		if it.Motion != nil && it.Motion.Swing != nil {
 			row["motion"] = map[string]any{"swing": it.Motion.Swing}
@@ -802,6 +890,9 @@ func clientWardrobe(a Art) (map[string]any, []map[string]any, []map[string]any) 
 		r := a.OutfitRules[name]
 		row := map[string]any{"id": name, "body": r.Body, "caste": r.Caste, "heads": sortedShares(r.Heads, "id"),
 			"hair": sortedShares(r.Hair, "id"), "wear": r.Wear, "colours": clientColourOptions(r.Colours)}
+		if len(r.Bodies) > 0 {
+			row["bodies"] = sortedShares(r.Bodies, "id")
+		}
 		if len(r.Choose) > 0 {
 			groups := make([]map[string]any, 0, len(r.Choose))
 			for _, g := range sortedKeys(r.Choose) {

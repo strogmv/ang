@@ -269,3 +269,92 @@ func TestWardrobeRejected(t *testing.T) {
 		t.Fatal("accepted a person of an unknown rule")
 	}
 }
+
+// A rule with a body set (the constructor): valid on every body, projected with the bodies' and heads' ages; a rule that names
+// shapes with a body set, an item missing on one of the bodies or a body of another sex is refused.
+func TestWardrobeBodySetRule(t *testing.T) {
+	root, a, person, ww := wardrobeFixture(t)
+	path := filepath.Join(root, "art-source/clothing/v1/wardrobe.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rec map[string]map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &rec); err != nil {
+		t.Fatal(err)
+	}
+	rec["bodies"]["tall"] = rec["bodies"]["female"]
+	raw, _ = json.Marshal(rec)
+	if err := os.WriteFile(path, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	female := a.Wardrobe.Bodies["female"]
+	tall := female
+	young := &WardrobeAges{From: 18, To: 34}
+	tall.ID, tall.Ages = "tall", young
+	tall.Heads = map[string]WardrobeHead{"polina": {Note: "her", Ages: young}}
+	a.Wardrobe.Bodies["tall"] = tall
+	for id, it := range a.Wardrobe.Items {
+		it.Bodies = []string{"female", "tall"}
+		a.Wardrobe.Items[id] = it
+	}
+	rule := a.OutfitRules["bronze_trader_f"]
+	rule.Bodies = map[string]int64{"female": 1, "tall": 2}
+	rule.Shapes = nil
+	a.OutfitRules["bronze_trader_f"] = rule
+	if err := checkWardrobe(root, a, person, ww); err != nil {
+		t.Fatal(err)
+	}
+	w, rules, _ := clientWardrobe(a)
+	out, _ := json.Marshal(map[string]any{"wardrobe": w, "rules": rules})
+	for _, want := range []string{`"bodies":[{"id":"female","share":1},{"id":"tall","share":2}]`, `"ages":{"from":18,"to":34}`} {
+		if !strings.Contains(string(out), want) {
+			t.Fatalf("the projection lacks %s:\n%s", want, out)
+		}
+	}
+	bad := rule
+	bad.Shapes = map[string]PopulationShape{"none": {Share: 1}}
+	a.OutfitRules["bronze_trader_f"] = bad
+	if err := checkWardrobe(root, a, person, ww); err == nil || !strings.Contains(err.Error(), "no body shapes") {
+		t.Fatalf("shapes with a body set: %v", err)
+	}
+	bad = rule
+	bad.Bodies = map[string]int64{"tall": 1}
+	a.OutfitRules["bronze_trader_f"] = bad
+	if err := checkWardrobe(root, a, person, ww); err == nil || !strings.Contains(err.Error(), "one of the rule's bodies") {
+		t.Fatalf("a default body outside the set: %v", err)
+	}
+	a.OutfitRules["bronze_trader_f"] = rule
+	cov := a.Wardrobe.Items["knit_cap"]
+	cov.Bodies = []string{"female"}
+	a.Wardrobe.Items["knit_cap"] = cov
+	if err := checkWardrobe(root, a, person, ww); err == nil || !strings.Contains(err.Error(), "not fitted on body tall") {
+		t.Fatalf("an item missing on a body of the set: %v", err)
+	}
+}
+
+// An item's own list of covered regions on a body (covers_on): checked against that body's record, used for the outfit's decency, projected.
+func TestWardrobeCoversOn(t *testing.T) {
+	root, a, person, ww := wardrobeFixture(t)
+	co := a.Wardrobe.Items["coverall"]
+	co.CoversOn = map[string][]string{"female": {"chest_front", "chest_back", "waist_front", "waist_back", "thigh_L", "thigh_R"}}
+	a.Wardrobe.Items["coverall"] = co
+	if err := checkWardrobe(root, a, person, ww); err != nil {
+		t.Fatal(err)
+	}
+	w, _, _ := clientWardrobe(a)
+	out, _ := json.Marshal(w)
+	if !strings.Contains(string(out), `"covers_on":{"female":["chest_front"`) {
+		t.Fatalf("the projection lacks covers_on:\n%s", out)
+	}
+	co.CoversOn = map[string][]string{"female": {"chest_front"}}
+	a.Wardrobe.Items["coverall"] = co
+	if err := checkWardrobe(root, a, person, ww); err == nil || !strings.Contains(err.Error(), "nothing worn covers") {
+		t.Fatalf("a body's own short list must fail the decency check: %v", err)
+	}
+	co.CoversOn = map[string][]string{"male": {"chest_front"}}
+	a.Wardrobe.Items["coverall"] = co
+	if err := checkWardrobe(root, a, person, ww); err == nil || !strings.Contains(err.Error(), "not fitted on") {
+		t.Fatalf("covers_on for a body the item is not fitted on: %v", err)
+	}
+}
