@@ -21,6 +21,11 @@ type PieceAccessRules struct {
 	RestEvery      int `json:"rest_every_mm"`       // no run without a rest platform longer than this
 	GuardMin       int `json:"guard_min_mm"`        // guard rail at the top exit and on a spiral's landing
 	RailGap        int `json:"rail_gap_mm"`         // the upper floor's rail must end this close to the stringer return
+	// Where the climber's body hangs: its centre line stands this far from the wall plane (the rungs' axis at toe_mm from the wall, the body in
+	// front of it): inside the first cell of the ladder, ClimbLineMin..ClimbLineMax (millimetres).
+	ToeMin       int `json:"toe_min_mm"` // the rungs' axis from the wall, at least (1910.23(d)(2): 7 in = 178 mm)
+	ClimbLineMin int `json:"climb_line_min_mm"`
+	ClimbLineMax int `json:"climb_line_max_mm"`
 	// What a climb costs in action points: getting on, the gate at the top, and per metre of rise (a ladder; a spiral stair is a
 	// walk up, cheaper). Decision 28.11: 1 + 1 + 2 per metre, so a 3 m ladder is 8 AP, more than a 6 AP turn.
 	ClimbEntryAP     int `json:"climb_entry_ap"`
@@ -38,21 +43,25 @@ type PieceBox struct {
 // origin, the corner of the footprint rotated 0), plan millimetres x east, y south; z is measured from the upper floor
 // (the one the piece stands on, z = 0), so the foot floor lies at -Height.
 type PieceAccess struct {
-	Kind    string     `json:"kind"` // "ladder" | "spiral"
-	Caged   bool       `json:"caged"`
-	Height  int        `json:"height_mm"`        // upper floor above the foot floor
-	Rungs   int        `json:"rungs,omitempty"`  // ladder: steps between the two floors; the pitch is Height / Rungs
-	Risers  int        `json:"risers,omitempty"` // spiral
-	Riser   int        `json:"riser_mm,omitempty"`
-	Clear   int        `json:"clear_width_mm"`
-	Guard   int        `json:"guard_mm"`            // the rail at the top: ladder stringer return, spiral handrail
-	Gate    int        `json:"gate_mm"`             // self-closing gate at the top, 0 = none
-	Rest    []int      `json:"rest_z_mm,omitempty"` // heights above the foot floor of the rest platforms
-	Outward string     `json:"outward"`             // the side the climber stands on, piece frame ("south")
-	Foot    [2][2]int  `json:"foot_mm"`             // approach at the bottom: [[xmin,xmax],[ymin,ymax]]
-	Top     [2]int     `json:"top_mm"`              // the exit at the top, plan point
-	Joints  [][2]int   `json:"joints_mm"`           // the upper floor's rail must end on these points (the stringer returns)
-	Climb   []PieceBox `json:"climb_mm"`            // the climber's body volumes; z from the foot floor, like the model
+	Kind   string `json:"kind"` // "ladder" | "spiral"
+	Caged  bool   `json:"caged"`
+	Height int    `json:"height_mm"`        // upper floor above the foot floor
+	Rungs  int    `json:"rungs,omitempty"`  // ladder: steps between the two floors; the pitch is Height / Rungs
+	Risers int    `json:"risers,omitempty"` // spiral
+	Riser  int    `json:"riser_mm,omitempty"`
+	Clear  int    `json:"clear_width_mm"`
+	Guard  int    `json:"guard_mm"` // the rail at the top: ladder stringer return, spiral handrail
+	Gate   int    `json:"gate_mm"`  // self-closing gate at the top, 0 = none
+	// ClimbLine (ladder): the climber's centre line from the wall plane; the level's ladder connector carries it (rung_offset_mm)
+	ClimbLine int `json:"climb_line_mm,omitempty"`
+	// RungAxis (ladder): the rungs\' axis from the wall plane (the passport\'s climb_axis); the climber\'s hands are on it
+	RungAxis int        `json:"rung_axis_mm,omitempty"`
+	Rest     []int      `json:"rest_z_mm,omitempty"` // heights above the foot floor of the rest platforms
+	Outward  string     `json:"outward"`             // the side the climber stands on, piece frame ("south")
+	Foot     [2][2]int  `json:"foot_mm"`             // approach at the bottom: [[xmin,xmax],[ymin,ymax]]
+	Top      [2]int     `json:"top_mm"`              // the exit at the top, plan point
+	Joints   [][2]int   `json:"joints_mm"`           // the upper floor's rail must end on these points (the stringer returns)
+	Climb    []PieceBox `json:"climb_mm"`            // the climber's body volumes; z from the foot floor, like the model
 }
 
 // PieceGuard marks a kind as a guard rail along a floor edge: the rail's height, the side it stands on (piece frame) and how
@@ -116,6 +125,12 @@ func (a PieceAccess) Check(id string, r PieceAccessRules) error {
 	}
 	if a.Gate < 1 {
 		return fail("access-gate", "the top exit has no self-closing gate")
+	}
+	if a.Kind == "ladder" && (a.RungAxis < r.ToeMin || r.ToeMin < 1) {
+		return fail("access-toe", "the rungs' axis is %d mm from the wall, at least %d mm", a.RungAxis, r.ToeMin)
+	}
+	if a.Kind == "ladder" && (a.ClimbLine < r.ClimbLineMin || a.ClimbLine > r.ClimbLineMax || r.ClimbLineMin < 1) {
+		return fail("access-climb-line", "the climber's line %d mm from the wall is outside %d-%d mm", a.ClimbLine, r.ClimbLineMin, r.ClimbLineMax)
 	}
 	if a.Kind == "spiral" {
 		if a.Risers < 1 || a.Riser < 1 || a.Rest != nil || a.Caged {

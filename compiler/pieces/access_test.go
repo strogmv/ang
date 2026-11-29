@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-var accessRules = PieceAccessRules{PitchMin: 254, PitchMax: 356, ClearMin: 406, SpiralClearMin: 600, SpiralRiserMax: 220, CageFrom: 5000, RestEvery: 8000, GuardMin: 1100, RailGap: 50, ClimbEntryAP: 1, ClimbGateAP: 1, LadderAPPerMetre: 2, SpiralAPPerMetre: 1}
+var accessRules = PieceAccessRules{PitchMin: 254, PitchMax: 356, ClearMin: 406, SpiralClearMin: 600, SpiralRiserMax: 220, CageFrom: 5000, RestEvery: 8000, GuardMin: 1100, RailGap: 50, ToeMin: 178, ClimbLineMin: 250, ClimbLineMax: 480, ClimbEntryAP: 1, ClimbGateAP: 1, LadderAPPerMetre: 2, SpiralAPPerMetre: 1}
 
 func accessKind(k PieceKind) PieceKind {
 	k.Cover = PieceDerivedCover(k, fixtureRule)
@@ -25,7 +25,7 @@ func accessKind(k PieceKind) PieceKind {
 func accessCatalog() PieceCatalog {
 	ladder := accessKind(PieceKind{ID: "ladder.t", Layer: "structure", Footprint: PieceRect{W: 2, H: 1}, Height: 1200, Passable: false,
 		Volumes: []PieceVolume{{Rect: PieceRect{W: 2, H: 1}, Top: 1200, Blocks: true}},
-		Access: &PieceAccess{Kind: "ladder", Height: 3000, Rungs: 10, Clear: 600, Guard: 1100, Gate: 700, Outward: "south",
+		Access: &PieceAccess{Kind: "ladder", Height: 3000, Rungs: 10, Clear: 600, Guard: 1100, Gate: 700, ClimbLine: 400, RungAxis: 200, Outward: "south",
 			Foot: [2][2]int{{120, 880}, {700, 1460}}, Top: [2]int{500, 250}, Joints: [][2]int{{140, 250}, {860, 250}},
 			Climb: []PieceBox{{Min: [3]int{120, 500, 0}, Max: [3]int{880, 1460, 5000}}}}})
 	rail := func(id string, start, end int) PieceKind {
@@ -79,6 +79,9 @@ func TestLadderDefectsFailWithTheirOwnCode(t *testing.T) {
 		{"ladder-rest", func(c *PieceCatalog) { a := kind(c, "ladder.t").Access; a.Height, a.Rungs, a.Caged = 9000, 30, true }},
 		{"access-guard", func(c *PieceCatalog) { kind(c, "ladder.t").Access.Guard = 900 }},
 		{"access-gate", func(c *PieceCatalog) { kind(c, "ladder.t").Access.Gate = 0 }},
+		{"access-toe", func(c *PieceCatalog) { kind(c, "ladder.t").Access.RungAxis = 120 }},
+		{"access-climb-line", func(c *PieceCatalog) { kind(c, "ladder.t").Access.ClimbLine = 0 }},
+		{"access-climb-line", func(c *PieceCatalog) { kind(c, "ladder.t").Access.ClimbLine = 600 }},
 		{"access-kind", func(c *PieceCatalog) { kind(c, "ladder.t").Access.Kind = "rope" }},
 		{"guard rail", func(c *PieceCatalog) { kind(c, "rail.north").Guard.Height = 900 }},
 		{"lower piece", func(c *PieceCatalog) { kind(c, "landing.t").LevelMM = 0 }},
@@ -193,7 +196,7 @@ func TestServiceDecksForLandingAndLadder(t *testing.T) {
 	c := accessCatalog()
 	ladder1 := accessKind(PieceKind{ID: "ladder1.t", Layer: "structure", Footprint: PieceRect{W: 1, H: 1}, Height: 1200, Passable: false,
 		Volumes: []PieceVolume{{Rect: PieceRect{W: 1, H: 1}, Top: 1200, Blocks: true}},
-		Access: &PieceAccess{Kind: "ladder", Height: 3000, Rungs: 10, Clear: 600, Guard: 1100, Gate: 700, Outward: "south",
+		Access: &PieceAccess{Kind: "ladder", Height: 3000, Rungs: 10, Clear: 600, Guard: 1100, Gate: 700, ClimbLine: 400, RungAxis: 200, Outward: "south",
 			Foot: [2][2]int{{-130, 630}, {700, 1460}}, Top: [2]int{250, 250}, Joints: [][2]int{{-110, 250}, {610, 250}},
 			Climb: []PieceBox{{Min: [3]int{-130, 500, 0}, Max: [3]int{630, 1460, 5000}}}}})
 	wall := accessKind(PieceKind{ID: "wall.t", Layer: "structure", Footprint: PieceRect{W: 1, H: 10}, Height: 100, Passable: true, WallBottom: -4300})

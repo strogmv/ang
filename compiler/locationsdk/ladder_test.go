@@ -20,7 +20,7 @@ func testLadder() Layout {
 			{ID: "guard.s", Surface: "landing", Rect: Rect{12, 11, 4, 1}, TopMM: 1100, BlocksMovement: true, Style: "panel", Reason: "guard"},
 			{ID: "guard.e", Surface: "landing", Rect: Rect{15, 9, 1, 2}, TopMM: 1100, BlocksMovement: true, Style: "panel", Reason: "guard"}},
 		Connectors: []Connector{{ID: "ladder", Kind: "ladder", From: SurfaceRef{Surface: "landing", Cell: Cell{13, 9}}, To: SurfaceRef{Surface: "floor", Cell: Cell{10, 9}},
-			Direction: West, Width: 1, Flights: []StairFlight{{Risers: 10, Length: 1}}, Reason: "service ladder"}},
+			Direction: West, Width: 1, RungOffsetMM: 400, RungAxisMM: 200, Flights: []StairFlight{{Risers: 10, Length: 1}}, Reason: "service ladder"}},
 		Supports: []Support{
 			{ID: "bank", Kind: "retaining_wall", Surface: "landing", From: cellp(11, 8), To: cellp(11, 11), DepthMM: 1050, Reason: "bank wall"},
 			{ID: "console", Kind: "wall_console", Surface: "landing", From: cellp(12, 8), To: cellp(12, 11), Reason: "consoles in the bank wall"},
@@ -36,6 +36,9 @@ func TestLadderConnectorAndRetainingWallCompile(t *testing.T) {
 		if x.ID == "ladder" {
 			c = x
 		}
+	}
+	if c.RungOffsetMM != 400 {
+		t.Fatalf("the connector keeps the climber's line: %+v", c)
 	}
 	if c.Kind != "ladder" || len(c.Nodes) != 2 || c.Length != 2 || c.TopMM != 0 || c.BottomMM != -3000 {
 		t.Fatalf("ladder connector: %+v", c)
@@ -73,7 +76,12 @@ func TestLadderAndRetainingWallDefectsFailWithTheirOwnCode(t *testing.T) {
 			l.Connectors[0].Flights = append(l.Connectors[0].Flights, StairFlight{Risers: 3, Length: 1})
 		}},
 		{"flight longer than a cell", "stair_flights", func(l *Layout) { l.Connectors[0].Flights[0].Length = 2 }},
-		{"too wide", "stair_width", func(l *Layout) { l.Connectors[0].Width = 5 }},
+		{"no climber line", "ladder_rung_offset", func(l *Layout) { l.Connectors[0].RungOffsetMM = 0 }},
+		{"climber too close to the wall", "ladder_rung_offset", func(l *Layout) { l.Connectors[0].RungOffsetMM = 200 }},
+		{"climber outside the first cell", "ladder_rung_offset", func(l *Layout) { l.Connectors[0].RungOffsetMM = 520 }},
+		{"axis in the wall", "ladder_rung_axis", func(l *Layout) { l.Connectors[0].RungAxisMM = 100 }},
+		{"axis behind the climber", "ladder_rung_axis", func(l *Layout) { l.Connectors[0].RungAxisMM = 450 }},
+		{"too wide", "stair_width", func(l *Layout) { l.Connectors[0].Width = 2 }},
 		{"ladder cell without slab", "unsupported_stair", func(l *Layout) {
 			l.Decks[0].Floor[0].Rect = Rect{13, 8, 3, 4}
 			l.Obstacles[1].Rect = Rect{13, 8, 3, 1}

@@ -10,13 +10,14 @@ import (
 // lower floor (cells 10..15) at 0, one 3 m ladder of rotation 270 hanging on that wall, its foot on the lower floor.
 func accessFixture() (BuilderCatalog, BuilderLayout) {
 	ladder := PieceKind{ID: "ladder.t", Layer: "structure", Footprint: PieceRect{W: 2, H: 1},
-		Access: &PieceAccess{Kind: "ladder", Height: 3000, Rungs: 10, Clear: 600, Guard: 1100, Gate: 700, Outward: "south",
+		Access: &PieceAccess{Kind: "ladder", Height: 3000, Rungs: 10, Clear: 600, Guard: 1100, Gate: 700, ClimbLine: 400, RungAxis: 200, Outward: "south",
 			Foot: [2][2]int{{120, 880}, {700, 1460}}, Top: [2]int{500, 250}, Joints: [][2]int{{140, 250}, {860, 250}},
 			Climb: []PieceBox{{Min: [3]int{120, 500, 0}, Max: [3]int{880, 1460, 5000}}}}}
 	c := BuilderCatalog{WallHeight: 6000, BodyRadius: 220, BodyHeight: 1850, CartWidth: 1000, Pieces: &PieceCatalog{Grid: 500, Kinds: []PieceKind{ladder}}}
 	c.Pieces.AccessRules.PitchMin, c.Pieces.AccessRules.PitchMax, c.Pieces.AccessRules.ClearMin = 254, 356, 406
 	c.Pieces.AccessRules.SpiralClearMin, c.Pieces.AccessRules.SpiralRiserMax, c.Pieces.AccessRules.CageFrom = 600, 220, 5000
 	c.Pieces.AccessRules.RestEvery, c.Pieces.AccessRules.GuardMin, c.Pieces.AccessRules.RailGap = 8000, 1100, 50
+	c.Pieces.AccessRules.ClimbLineMin, c.Pieces.AccessRules.ClimbLineMax, c.Pieces.AccessRules.ToeMin = 250, 480, 178
 	c.Pieces.AccessRules.LadderAPPerMetre, c.Pieces.AccessRules.SpiralAPPerMetre, c.Pieces.AccessRules.ClimbEntryAP, c.Pieces.AccessRules.ClimbGateAP = 2, 1, 1, 1
 	l := BuilderLayout{
 		Surfaces: []BuilderSurface{

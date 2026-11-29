@@ -196,7 +196,7 @@ func (c PieceCatalog) serviceDecks(layout PieceLayout) (map[string]any, error) {
 		}
 		direction := PieceTurnSide(out, 180)
 		connectors = append(connectors, map[string]any{"id": "ladder." + p.ID, "kind": "ladder", "from": map[string]any{"surface": "deck." + host.p.ID, "cell": foot}, "to": map[string]any{"surface": "base", "cell": head},
-			"direction": direction, "width": width, "flights": []any{map[string]any{"risers": k.Access.Rungs, "length": 1}}, "balustrades": map[string]any{"left": false, "right": false, "height_mm": 1100, "blocks_sight": false},
+			"direction": direction, "width": width, "rung_offset_mm": k.Access.ClimbLine, "rung_axis_mm": k.Access.RungAxis, "flights": []any{map[string]any{"risers": k.Access.Rungs, "length": 1}}, "balustrades": map[string]any{"left": false, "right": false, "height_mm": 1100, "blocks_sight": false},
 			"cutaway_group": "service", "reason": p.Reason})
 	}
 	return map[string]any{"decks": decks, "supports": supports, "railings": railings, "connectors": connectors, "obstacles_extra": obstacles,

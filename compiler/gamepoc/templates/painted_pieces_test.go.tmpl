@@ -345,6 +345,11 @@ func TestPaintedPiecesLadderJoinsTheHallEdgeAndTheLanding(t *testing.T) {
 		nodes[n.Nav] = true
 	}
 	ticks := 0
+	line, ok := v.Connectors[0].LadderLine(float64(r.world.Life.Locations[def.ID].CellMM))
+	if !ok {
+		t.Fatal("the ladder connector has no climbing profile")
+	}
+	var onTheRungs []float64 // plan distance from the wall plane while the body is neither on a floor nor stepping across
 	walk := func(to behavior.Cell, viaLadder bool) bool {
 		if !r.lifeWalkTo(to) {
 			return false
@@ -358,6 +363,11 @@ func TestPaintedPiecesLadderJoinsTheHallEdgeAndTheLanding(t *testing.T) {
 				t.Fatal(err)
 			}
 			at := r.state.Life.Actor(playerActorID).Position
+			if b := r.state.Life.Actor(playerActorID).Body; b != nil {
+				if z := line.Height(line.At(b.X, b.Y)); z < -400 && z > -2800 {
+					onTheRungs = append(onTheRungs, line.At(b.X, b.Y))
+				}
+			}
 			passed = passed || nodes[at]
 			if at == to {
 				return passed || !viaLadder
@@ -371,6 +381,16 @@ func TestPaintedPiecesLadderJoinsTheHallEdgeAndTheLanding(t *testing.T) {
 	}
 	if !walk(landing, true) {
 		t.Fatal("hero did not get down the ladder to the landing")
+	}
+	// the climb is a vertical line: while the body is high above the landing and low under the hall edge it stays on the climbing line
+	// (CUE: the passport's climb_line_mm from the wall plane toward the foot), a hand's breadth at most across it
+	if len(onTheRungs) < 20 {
+		t.Fatalf("the body spent %d samples on the rungs", len(onTheRungs))
+	}
+	for _, d := range onTheRungs {
+		if d > -float64(v.Connectors[0].RungOffsetMM)+5 || d < -float64(v.Connectors[0].RungOffsetMM+v.Connectors[0].EntryRunMM)-5 {
+			t.Fatalf("the body on the rungs is %.0f mm from the wall plane, the climbing line is %d mm (a hand's breadth %d)", d, v.Connectors[0].RungOffsetMM, v.Connectors[0].EntryRunMM)
+		}
 	}
 	// 3 m of ladder take about as long as the climbing rate says (CUE world.life.hero_body.ladder_climb_per_walk 0.27 of 1.67 m/s: 0.45 m/s,
 	// 6-7 s), in real time (a tick is 1/TickHz of a real second), not the second of a walk

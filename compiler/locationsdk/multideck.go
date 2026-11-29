@@ -110,6 +110,9 @@ type NavNode struct {
 }
 
 type NavConnector struct {
+	RungOffsetMM int          `json:"rung_offset_mm,omitempty"`
+	RungAxisMM   int          `json:"rung_axis_mm,omitempty"`
+	EntryRunMM   int          `json:"entry_run_mm,omitempty"` // ladder: the plan distance over which the body takes hold of the rungs (LadderEntryRunMM)
 	ID           string       `json:"id"`
 	Kind         string       `json:"kind"`
 	FromSurface  string       `json:"from_surface"`
@@ -1890,6 +1893,15 @@ func structuralNavigation(n *Navigation) *Navigation {
 const (
 	MinRungPitchMM = 254
 	MaxRungPitchMM = 356
+	// The climber's line from the wall plane lies inside the first cell of the ladder (a cell is UnitMM): the rungs' axis 178 mm from the wall
+	// at least (1910.23(d)(2)), the body in front of it, the body's disk (220 mm) inside the cell.
+	MinRungOffsetMM = 250
+	// MinRungAxisMM: the rungs' axis from the wall (7 in, 1910.23(d)(2)).
+	MinRungAxisMM   = 178
+	MaxRungOffsetMM = 480
+	// LadderEntryRunMM: the climber takes hold of the rungs and starts to rise over this much plan distance (a hand's breadth): from there
+	// the climb is a vertical line.
+	LadderEntryRunMM = 60
 	// StepAcrossMM: the body on the top rung is this far under the floor it steps onto (1910.23(d)(12)(i): 178-305 mm).
 	StepAcrossMM = 200
 )
@@ -1904,8 +1916,8 @@ func (b *mdBuilder) ladder(c Connector, path string, from, to *mdSurface, step, 
 	if run < 2 || run > 4 {
 		return issue("connector_geometry", path, "a ladder's landings are two to four cells apart: the ladder cells lie between the foot and the head")
 	}
-	if c.Width < 1 || c.Width > 4 {
-		return issue("stair_width", path+".width", "ladder width must be 1..4 lanes of one body")
+	if c.Width != 1 {
+		return issue("stair_width", path+".width", "a ladder is one lane: one body on the rungs, its profile is a line")
 	}
 	if len(c.Flights) != 1 || c.Flights[0].Length != 1 || len(c.Landings) != 0 {
 		return issue("stair_flights", path, "a ladder is one flight of one cell: risers = rungs, length 1, no landing")
@@ -1926,8 +1938,14 @@ func (b *mdBuilder) ladder(c Connector, path string, from, to *mdSurface, step, 
 	if pitch < MinRungPitchMM || pitch > MaxRungPitchMM {
 		return issue("ladder_rung_pitch", path, fmt.Sprintf("rung pitch %.1f mm (%d mm over %d rungs) is outside %d..%d mm", pitch, rise, rungs, MinRungPitchMM, MaxRungPitchMM))
 	}
+	if c.RungOffsetMM < MinRungOffsetMM || c.RungOffsetMM > MaxRungOffsetMM {
+		return issue("ladder_rung_offset", path+".rung_offset_mm", fmt.Sprintf("the climber's line is %d mm from the wall plane, inside the first ladder cell it is %d..%d mm", c.RungOffsetMM, MinRungOffsetMM, MaxRungOffsetMM))
+	}
+	if c.RungAxisMM < MinRungAxisMM || c.RungAxisMM > c.RungOffsetMM {
+		return issue("ladder_rung_axis", path+".rung_axis_mm", fmt.Sprintf("the rungs' axis is %d mm from the wall plane: at least %d mm (toe clearance) and not behind the climber's line (%d mm)", c.RungAxisMM, MinRungAxisMM, c.RungOffsetMM))
+	}
 	length := run - 1
-	nc := NavConnector{ID: c.ID, Kind: c.Kind, FromSurface: from.id, ToSurface: to.id, From: c.From.Cell, To: c.To.Cell, Direction: c.Direction, Width: c.Width, Length: length, ClearanceMM: clearance, BottomMM: from.elevation, TopMM: to.elevation,
+	nc := NavConnector{RungOffsetMM: c.RungOffsetMM, RungAxisMM: c.RungAxisMM, EntryRunMM: LadderEntryRunMM, ID: c.ID, Kind: c.Kind, FromSurface: from.id, ToSurface: to.id, From: c.From.Cell, To: c.To.Cell, Direction: c.Direction, Width: c.Width, Length: length, ClearanceMM: clearance, BottomMM: from.elevation, TopMM: to.elevation,
 		Flights: []NavFlight{{Risers: rungs, Length: length, StartStep: 0, BaseMM: from.elevation, RiserMM: pitch}}, Landings: []NavLanding{}, Balustrades: c.Balustrades, CutawayGroup: c.CutawayGroup, Footprint: []Cell{}, Nodes: []NavNode{}, Reason: c.Reason}
 	for lane := 0; lane < c.Width; lane++ {
 		footCell := Cell{c.From.Cell.X + lat.X*lane, c.From.Cell.Y + lat.Y*lane}

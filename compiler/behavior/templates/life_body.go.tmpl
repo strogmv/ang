@@ -495,7 +495,6 @@ func (s *LifeState) integrateBody(m LifeModel, a *LifeActor, until int64) {
 	r := m.HeroBody.RadiusMM
 	v := m.bodyWalkPerMilli(a.Level)
  if a.WoundPaceMMS>0{v=math.Min(v,float64(a.WoundPaceMMS)/1000)}
-	v = math.Min(v, g.ladderPace(b, m.HeroBody.ladderClimb()*m.bodyWalkPerMilli(a.Level)))
 	if a.Sneaking {
 		v *= m.HeroBody.sneakFactor()
 	} else if b.Run {
@@ -511,18 +510,91 @@ func (s *LifeState) integrateBody(m LifeModel, a *LifeActor, until int64) {
 		}
 		if mag > 1e-6 {
 			ux, uy := b.DX/math.Hypot(b.DX, b.DY), b.DY/math.Hypot(b.DX, b.DY)
-			expected = v * mag * dt
-			moved = g.move(b, ux*expected, uy*expected, r, others)
+			if g.deck != nil && g.deck.HasLadder() {
+				// on a level with a ladder the pace follows the place (see "route" below)
+				left := dt
+				climb := m.HeroBody.ladderClimb() * m.bodyWalkPerMilli(a.Level)
+				for left > 1e-6 {
+					pace, cut := g.ladderStep(b, climb, ux, uy, math.Min(v*mag*left, lifeBodySubMM))
+					pace = math.Min(v, pace) * mag
+					step := math.Min(math.Min(pace*left, lifeBodySubMM), cut)
+					expected += step
+					got := g.move(b, ux*step, uy*step, r, others)
+					moved += got
+					left -= step / pace
+					if got < step-.5 {
+						break
+					}
+				}
+			} else {
+				expected = v * mag * dt
+				moved = g.move(b, ux*expected, uy*expected, r, others)
+			}
 		}
 	case "follow":
 		dx, dy := b.TX-b.X, b.TY-b.Y
 		d := math.Hypot(dx, dy) - m.HeroBody.FollowStopMM*.5
 		if d <= 1 { b.Mode = "" }
 		if d > 1 {
-			expected = math.Min(v*dt, d)
-			moved = g.move(b, dx/math.Hypot(dx, dy)*expected, dy/math.Hypot(dx, dy)*expected, r, others)
+			if g.deck != nil && g.deck.HasLadder() {
+				left := dt
+				climb := m.HeroBody.ladderClimb() * m.bodyWalkPerMilli(a.Level)
+				for left > 1e-6 && d > 1 {
+					ux, uy := dx/math.Hypot(dx, dy), dy/math.Hypot(dx, dy)
+					pace, cut := g.ladderStep(b, climb, ux, uy, math.Min(math.Min(v*left, d), lifeBodySubMM))
+					pace = math.Min(v, pace)
+					step := math.Min(math.Min(math.Min(pace*left, d), lifeBodySubMM), cut)
+					expected += step
+					got := g.move(b, ux*step, uy*step, r, others)
+					moved += got
+					left -= step / pace
+					if got < step-.5 {
+						break
+					}
+					dx, dy = b.TX-b.X, b.TY-b.Y
+					d = math.Hypot(dx, dy) - m.HeroBody.FollowStopMM*.5
+				}
+			} else {
+				expected = math.Min(v*dt, d)
+				moved = g.move(b, dx/math.Hypot(dx, dy)*expected, dy/math.Hypot(dx, dy)*expected, r, others)
+			}
 		}
 	case "route":
+		if g.deck != nil && g.deck.HasLadder() {
+			// a level with a ladder: the pace follows the place (the climb is a steep stretch of the profile a few millimetres long), so the
+			// route is walked in time, in steps no longer than lifeBodySubMM, the pace taken where each step starts
+			climb := m.HeroBody.ladderClimb() * m.bodyWalkPerMilli(a.Level)
+			left := dt
+			for left > 1e-6 && len(b.Route) > 0 {
+				w := b.Route[0]
+				dx, dy := w.X-b.X, w.Y-b.Y
+				d := math.Hypot(dx, dy)
+				if d < .5 {
+					if b.Layer == w.Layer {
+						b.Route = b.Route[1:]
+						continue
+					}
+					break
+				}
+				pace, cut := g.ladderStep(b, climb, dx/d, dy/d, math.Min(math.Min(v*left, d), lifeBodySubMM))
+				pace = math.Min(v, pace)
+				step := math.Min(math.Min(math.Min(pace*left, d), lifeBodySubMM), cut)
+				expected += step
+				got := g.move(b, dx/d*step, dy/d*step, r, others)
+				moved += got
+				left -= step / pace
+				if got < step-.5 {
+					break
+				}
+				if step >= d-.5 && math.Hypot(w.X-b.X, w.Y-b.Y) < .5 && b.Layer == w.Layer {
+					b.Route = b.Route[1:]
+				}
+			}
+			if len(b.Route) == 0 {
+				b.Mode, b.Stalled, b.Replans = "", 0, 0
+			}
+			break
+		}
 		left := v * dt
 		for left > 1e-6 && len(b.Route) > 0 {
 			w := b.Route[0]
@@ -1050,39 +1122,98 @@ func (m LifeModel) BodyCapable(level string) bool {
 	return ok
 }
 
-// ladderPace is the pace (millimetres per millisecond of motion time) the body may keep in the cell of a ladder it is on: the rise of
-// that cell (from the previous node's height, or the foot floor, to the node's own) over the cell's length at the climbing rate
-// (millimetres of rise per millisecond). A body that is not on a ladder has no limit.
+// ladderPace is the pace (millimetres per millisecond of motion time) the body may keep where it stands in the plan of a ladder: the profile
+// of the ladder (DeckConnector.LadderLine) is level on the floor, straight up on the climbing line and a short step across at the top; the
+// pace is set so that the rise takes `climb` millimetres of height per millisecond. The place alone decides (not the layer the body is on):
+// a step that is about to cross onto a ladder from a floor is paced for the ladder. A body outside the plan of every ladder has no limit.
 func (g lifeBodyGeom) ladderPace(b *LifeBody, climb float64) float64 {
-	if g.deck == nil || b.Layer < len(g.deck.Surfaces) || b.Layer-len(g.deck.Surfaces) >= len(g.deck.Connectors) {
+	if g.deck == nil {
 		return math.Inf(1)
 	}
-	c := g.deck.Connectors[b.Layer-len(g.deck.Surfaces)]
-	if c.Kind != "ladder" {
-		return math.Inf(1)
-	}
-	at := g.cellOf(b.X, b.Y)
-	prev := c.BottomMM
-	for _, n := range c.Nodes {
-		if n.Plan == at {
-			rise := math.Abs(float64(n.HeightMM - prev))
-			if rise < 1 {
-				return math.Inf(1)
-			}
-			return climb * g.cell / rise // a cell of g.cell mm in the time the rise takes
+	pace := math.Inf(1)
+	for _, c := range g.deck.Connectors {
+		line, ok := c.LadderLine(g.cell)
+		if !ok {
+			continue
 		}
-		prev = n.HeightMM
+		// the lane: within half a cell of the line of the ladder's cells, from the foot floor's cell to the head
+		lateral := math.Abs((b.X-line.WX)*line.DY - (b.Y-line.WY)*line.DX)
+		first := c.Nodes[0].Plan
+		offAxis := math.Abs((b.X-(float64(first.X)+.5)*g.cell)*line.DY - (b.Y-(float64(first.Y)+.5)*g.cell)*line.DX)
+		if lateral > g.cell/2 || offAxis > g.cell/2 {
+			continue
+		}
+		pace = math.Min(pace, line.Pace(line.At(b.X, b.Y), climb))
 	}
-	return math.Inf(1)
+	return pace
+}
+
+// ladderStep limits one step of the body of `want` millimetres along (ux, uy): the step is cut where it would cross a breakpoint of a ladder's
+// profile (the steep stretch begins and ends there), so a step never carries the body across the beginning of the steep stretch at the pace of
+// the level one before it; the pace is that of the stretch the (cut) step goes through. Off the ladders: no limit, the step as wanted.
+func (g lifeBodyGeom) ladderStep(b *LifeBody, climb, ux, uy, want float64) (pace, step float64) {
+	pace, step = math.Inf(1), want
+	if g.deck == nil {
+		return
+	}
+	for _, c := range g.deck.Connectors {
+		line, ok := c.LadderLine(g.cell)
+		if !ok {
+			continue
+		}
+		lateral := math.Abs((b.X-line.WX)*line.DY - (b.Y-line.WY)*line.DX)
+		if lateral > g.cell/2 {
+			continue
+		}
+		t0 := line.At(b.X, b.Y)
+		dtds := ux*line.DX + uy*line.DY
+		if math.Abs(dtds) > 1e-9 {
+			for _, tk := range line.T {
+				if s := (tk - t0) / dtds; s > 1e-6 && s < step {
+					step = s + 1e-3 // just across the breakpoint
+				}
+			}
+		}
+		pace = math.Min(pace, line.Pace(t0+dtds*step/2, climb))
+	}
+	return
+}
+
+// ladderPaceAhead is the lower of the paces where the body is and where a step of `step` millimetres along (ux, uy) would take it: a
+// step never carries the body across the beginning of the steep stretch at the pace of the level one before it.
+func (g lifeBodyGeom) ladderPaceAhead(b *LifeBody, climb, ux, uy, step float64) float64 {
+	ahead := *b
+	ahead.X += ux * step
+	ahead.Y += uy * step
+	return math.Min(g.ladderPace(b, climb), g.ladderPace(&ahead, climb))
 }
 
 // BodyLadderFactor is the share of the walking pace the body keeps in the cell it stands in: 1 off the ladders, the climbing pace over
 // the walking pace on a ladder cell. The client predicts the body at the pace the server reports, so the report carries this factor.
 func (m LifeModel) BodyLadderFactor(level string, b *LifeBody) float64 {
 	g, ok := m.bodyGeom(level)
-	if !ok || b == nil {
+	if !ok || b == nil || g.deck == nil || !g.deck.HasLadder() {
 		return 1
 	}
 	walk := m.bodyWalkPerMilli(level)
-	return math.Min(1, g.ladderPace(b, m.HeroBody.ladderClimb()*walk)/walk)
+	climb := m.HeroBody.ladderClimb() * walk
+	pace := g.ladderPace(b, climb)
+	// the client draws the body ahead of the last sample at this pace: the lowest pace over the next cell along the way it goes
+	var ux, uy float64
+	switch b.Mode {
+	case "route":
+		if len(b.Route) > 0 {
+			ux, uy = b.Route[0].X-b.X, b.Route[0].Y-b.Y
+		}
+	case "steer":
+		ux, uy = b.DX, b.DY
+	case "follow":
+		ux, uy = b.TX-b.X, b.TY-b.Y
+	}
+	if n := math.Hypot(ux, uy); n > 1e-6 {
+		for d := 20.0; d <= g.cell; d += 20 {
+			pace = math.Min(pace, g.ladderPaceAhead(b, climb, ux/n, uy/n, d))
+		}
+	}
+	return math.Min(1, pace/walk)
 }

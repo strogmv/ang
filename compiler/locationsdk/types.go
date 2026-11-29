@@ -237,13 +237,18 @@ type SurfaceRef struct {
 // and off; the run lies strictly between them along Direction. Lanes extend
 // toward +X for a north/south run and toward +Y for an east/west run.
 type Connector struct {
-	ID           string         `json:"id"`
-	Kind         string         `json:"kind"` // stair | ladder | ramp | gangway | lift | cable_capsule
-	From         SurfaceRef     `json:"from"`
-	To           SurfaceRef     `json:"to"`
-	Direction    Side           `json:"direction"`
-	Width        int            `json:"width"`
-	ClearanceMM  int            `json:"clearance_mm"`
+	ID          string     `json:"id"`
+	Kind        string     `json:"kind"` // stair | ladder | ramp | gangway | lift | cable_capsule
+	From        SurfaceRef `json:"from"`
+	To          SurfaceRef `json:"to"`
+	Direction   Side       `json:"direction"`
+	Width       int        `json:"width"`
+	ClearanceMM int        `json:"clearance_mm"`
+	// RungOffsetMM (ladder): where the climber's centre line hangs, measured from the wall plane (the head-side face of the ladder's
+	// first cell) toward the foot: the body climbs straight up this line.
+	RungOffsetMM int `json:"rung_offset_mm,omitempty"`
+	// RungAxisMM (ladder): where the rungs' axis is, from the same wall plane: the climber's hands hold it.
+	RungAxisMM   int            `json:"rung_axis_mm,omitempty"`
 	Flights      []StairFlight  `json:"flights"`
 	Landings     []StairLanding `json:"landings,omitempty"`
 	Balustrades  Balustrades    `json:"balustrades"`

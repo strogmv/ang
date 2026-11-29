@@ -68,12 +68,107 @@ type DeckNode struct {
 	HeightMM int  `json:"height_mm"`
 }
 type DeckConnector struct {
-	ID    string     `json:"id"`
-	Kind  string     `json:"kind,omitempty"` // "stair" or "ladder": a ladder is a way for one body with its hands on the rungs (no fight on it)
-	// BottomMM / TopMM: the heights of the two floors a ladder joins; the nodes' heights are those of their head-side boundaries
-	BottomMM int        `json:"bottom_mm,omitempty"`
-	TopMM    int        `json:"top_mm,omitempty"`
-	Nodes    []DeckNode `json:"nodes"`
+	ID   string `json:"id"`
+	Kind string `json:"kind,omitempty"` // "stair" or "ladder": a ladder is a way for one body with its hands on the rungs (no fight on it)
+	// Ladder: the heights of the two floors it joins (the nodes' heights are those of their head-side boundaries), the way from its foot to
+	// its head and where the climber's centre line hangs, from the wall plane (the head-side face of the first cell) toward the foot.
+	BottomMM     int        `json:"bottom_mm,omitempty"`
+	TopMM        int        `json:"top_mm,omitempty"`
+	Direction    string     `json:"direction,omitempty"`
+	RungOffsetMM int        `json:"rung_offset_mm,omitempty"`
+	RungAxisMM   int        `json:"rung_axis_mm,omitempty"`
+	EntryRunMM   int        `json:"entry_run_mm,omitempty"`
+	Nodes        []DeckNode `json:"nodes"`
+}
+
+// LadderLine is the climb of a ladder connector as a profile along its direction: t is the distance (millimetres) from the wall plane
+// toward the head (negative on the foot side), z the height. From the foot floor the body walks to its climbing line, rises straight up
+// it (the profile's only steep part), then steps across onto the upper floor through the ladder's other cells. The same profile gives
+// the body's height on the server (pace) and in the client (drawing); there is no other copy of these numbers.
+type LadderLine struct {
+	WX, WY, DX, DY float64
+	T, Z           []float64
+}
+
+// LadderLine builds the profile of a ladder connector for a plan of cells of `cell` millimetres.
+func (c DeckConnector) LadderLine(cell float64) (LadderLine, bool) {
+	if c.Kind != "ladder" || len(c.Nodes) == 0 || c.RungOffsetMM <= 0 || c.EntryRunMM <= 0 {
+		return LadderLine{}, false
+	}
+	var dx, dy float64
+	switch c.Direction {
+	case "north":
+		dy = -1
+	case "south":
+		dy = 1
+	case "east":
+		dx = 1
+	case "west":
+		dx = -1
+	default:
+		return LadderLine{}, false
+	}
+	n0 := c.Nodes[0].Plan
+	l := LadderLine{DX: dx, DY: dy}
+	l.WX = (float64(n0.X)+.5)*cell + dx*cell/2
+	l.WY = (float64(n0.Y)+.5)*cell + dy*cell/2
+	line := float64(c.RungOffsetMM)
+	l.T = []float64{-3 * cell, -(line + float64(c.EntryRunMM)), -line}
+	l.Z = []float64{float64(c.BottomMM), float64(c.BottomMM), float64(c.Nodes[0].HeightMM)}
+	for i := 1; i < len(c.Nodes); i++ {
+		l.T = append(l.T, float64(i)*cell-cell/2)
+		l.Z = append(l.Z, float64(c.Nodes[i].HeightMM))
+	}
+	return l, true
+}
+
+// At is the distance of a plan point from the wall plane along the ladder's direction.
+func (l LadderLine) At(x, y float64) float64 { return (x-l.WX)*l.DX + (y-l.WY)*l.DY }
+
+// segment is the stretch of the profile a distance falls in (clamped to the ends).
+func (l LadderLine) segment(t float64) int {
+	for i := 1; i < len(l.T); i++ {
+		if t <= l.T[i] {
+			return i - 1
+		}
+	}
+	return len(l.T) - 2
+}
+
+// Height is the body's height (millimetres) at distance t; beyond the ends the nearest height.
+func (l LadderLine) Height(t float64) float64 {
+	if t <= l.T[0] {
+		return l.Z[0]
+	}
+	if t >= l.T[len(l.T)-1] {
+		return l.Z[len(l.Z)-1]
+	}
+	i := l.segment(t)
+	return l.Z[i] + (l.Z[i+1]-l.Z[i])*(t-l.T[i])/(l.T[i+1]-l.T[i])
+}
+
+// Pace is the pace (millimetres of plan per millisecond of motion time) that rises at `climb` millimetres of height per millisecond on the
+// stretch of the profile at distance t; +Inf where the profile is level and beyond its ends.
+func (l LadderLine) Pace(t, climb float64) float64 {
+	if t < l.T[0] || t > l.T[len(l.T)-1] {
+		return math.Inf(1) // off the profile (the floors beyond the ladder's cells)
+	}
+	i := l.segment(t)
+	rise := math.Abs(l.Z[i+1] - l.Z[i])
+	if rise < 1 {
+		return math.Inf(1)
+	}
+	return climb * (l.T[i+1] - l.T[i]) / rise
+}
+
+// HasLadder says whether the volume has a ladder connector.
+func (v *DeckVolume) HasLadder() bool {
+	for _, c := range v.Connectors {
+		if c.Kind == "ladder" {
+			return true
+		}
+	}
+	return false
 }
 
 // LadderNodes are the navigation cells of the ladders of this volume: a body on them is on the rungs.
