@@ -832,11 +832,11 @@ func (b *mdBuilder) columns() *ValidationError {
 			return issue("support_definition", path+".surface", "a support carries one authored deck or roof", support.Surface)
 		}
 		switch support.Kind {
-		case "column", "wall_bearing", "wall_console", "beam":
+		case "column", "wall_bearing", "wall_console", "beam", "retaining_wall":
 		case "hanger":
 			return issue("unsupported_support_kind", path+".kind", "hangers/suspended structure are reserved and not implemented")
 		default:
-			return issue("unsupported_support_kind", path+".kind", "supported kinds are column, wall_bearing, wall_console and beam")
+			return issue("unsupported_support_kind", path+".kind", "supported kinds are column, wall_bearing, wall_console, retaining_wall and beam")
 		}
 		if support.Kind != "column" {
 			continue
@@ -928,12 +928,13 @@ func sign(v int) int {
 
 func (b *mdBuilder) wallsAndBeams() *ValidationError {
 	// Walls first: beam ends may rest on them.
-	for pass := 0; pass < 2; pass++ {
+	// pass 0: retaining walls (they stand before anything is anchored to them), 1: the other walls, 2: beams
+	for pass := 0; pass < 3; pass++ {
 		for i, support := range b.layout.Supports {
 			path := fmt.Sprintf("layout.supports[%d]", i)
 			carried := b.byID[support.Surface]
 			wall := support.Kind == "wall_bearing" || support.Kind == "wall_console"
-			if pass == 0 && !wall || pass == 1 && support.Kind != "beam" {
+			if pass == 0 && support.Kind != "retaining_wall" || pass == 1 && !wall || pass == 2 && support.Kind != "beam" {
 				continue
 			}
 			cells, err := b.linePoints(support, path)
@@ -945,6 +946,41 @@ func (b *mdBuilder) wallsAndBeams() *ValidationError {
 			}
 			underside := carried.elevation - carried.slab
 			switch support.Kind {
+			case "retaining_wall":
+				// A wall under the slab edge of a HIGHER surface (the bank of a channel under a hall's floor) that goes down past
+				// this deck: the deck's consoles are anchored to it. Every cell lies under another surface's slab; the wall is
+				// cast from that slab's underside to depth_mm below this deck's own underside (default 1000).
+				depth := support.DepthMM
+				if depth == 0 {
+					depth = 1000
+				}
+				if depth < 500 || depth > 10000 {
+					return issue("support_definition", path+".depth_mm", "a retaining wall reaches 500..10000 mm below the deck's underside")
+				}
+				for _, at := range cells {
+					n := b.index(at)
+					var upper *mdSurface
+					for _, other := range b.surfaces {
+						if other != carried && other.hasSlab[n] && other.elevation > carried.elevation && (upper == nil || other.elevation < upper.elevation) {
+							upper = other
+						}
+					}
+					if upper == nil {
+						return issue("unsupported_wall_support", path, fmt.Sprintf("retaining wall cell (%d,%d) is not under the slab of a surface above %s", at.X, at.Y, carried.id), support.ID)
+					}
+					if carried.hasSlab[n] {
+						return issue("unsupported_wall_support", path, fmt.Sprintf("retaining wall cell (%d,%d) lies on the slab of %s itself", at.X, at.Y, carried.id), support.ID)
+					}
+					iv := mdInterval{underside - depth, upper.elevation - upper.slab, support.ID}
+					for _, other := range b.walls[n] {
+						if other.bottom < iv.top && iv.bottom < other.top {
+							return issue("physical_overlap", path, fmt.Sprintf("retaining wall intersects %s at (%d,%d)", other.source, at.X, at.Y), support.ID, other.source)
+						}
+					}
+					b.walls[n] = append(b.walls[n], iv)
+					b.sightSolid[n] = append(b.sightSolid[n], iv)
+				}
+				b.nav0().Supports = append(b.nav0().Supports, NavSupport{ID: support.ID, Kind: support.Kind, Surface: carried.id, Cells: cells, BottomMM: underside - depth, TopMM: carried.elevation, Reason: support.Reason})
 			case "wall_bearing":
 				for _, at := range cells {
 					n := b.index(at)
@@ -1082,9 +1118,9 @@ func (b *mdBuilder) connectors() *ValidationError {
 			return err
 		}
 		switch c.Kind {
-		case "stair":
-		case "ladder", "ramp", "gangway":
-			return issue("unsupported_connector_kind", path+".kind", c.Kind+" connectors are reserved (schema keeps kind/endpoints/width/clearance) and not implemented; only stair is supported")
+		case "stair", "ladder":
+		case "ramp", "gangway":
+			return issue("unsupported_connector_kind", path+".kind", c.Kind+" connectors are reserved (schema keeps kind/endpoints/width/clearance) and not implemented; only stair and ladder are supported")
 		case "lift", "cable_capsule":
 			return issue("transport_connector_reserved", path+".kind", c.Kind+" is a transport connector (boarding ports, timetable, capacity), not a walking edge; reserved and not implemented")
 		default:
@@ -1124,6 +1160,12 @@ func (b *mdBuilder) connectors() *ValidationError {
 		run := dx*step.X + dy*step.Y
 		if dx*lat.X+dy*lat.Y != 0 || run < 2 {
 			return issue("connector_geometry", path, "landing cells must lie on one line along the direction with at least one stair cell between them")
+		}
+		if c.Kind == "ladder" {
+			if err := b.ladder(c, path, from, to, step, lat, run); err != nil {
+				return err
+			}
+			continue
 		}
 		length := run - 1
 		if c.Width < MinStairWidthCells || c.Width > 16 {
@@ -1842,4 +1884,99 @@ func structuralNavigation(n *Navigation) *Navigation {
 		c.CutawayGroups[i].Reason = ""
 	}
 	return &c
+}
+
+// Rung pitch of a ladder connector, millimetres (29 CFR 1910.23(b)(1)-(2)).
+const (
+	MinRungPitchMM = 254
+	MaxRungPitchMM = 356
+	// StepAcrossMM: the body on the top rung is this far under the floor it steps onto (1910.23(d)(12)(i): 178-305 mm).
+	StepAcrossMM = 200
+)
+
+// ladder compiles a ladder connector: a way for one body on foot between a lower and a higher surface in a few cells of the plan.
+// The foot L on the lower surface, the head H on the higher one and run-1 ladder cells between them lie on one line along the direction.
+// The first ladder cell is a cell of the lower surface (its slab carries the ladder's foot) and a blocker there; the others are
+// cells of the ladder's body on the higher surface and must be blockers of it (the gate and the stringer returns). Nodes: all but the
+// last at the step-across height under the head (the body is on the rungs), the last at the head's own height (the body steps
+// onto the floor); a walk from H to L passes them in turn. The rise is `flights[0].risers` rungs.
+func (b *mdBuilder) ladder(c Connector, path string, from, to *mdSurface, step, lat Cell, run int) *ValidationError {
+	if run < 2 || run > 4 {
+		return issue("connector_geometry", path, "a ladder's landings are two to four cells apart: the ladder cells lie between the foot and the head")
+	}
+	if c.Width < 1 || c.Width > 4 {
+		return issue("stair_width", path+".width", "ladder width must be 1..4 lanes of one body")
+	}
+	if len(c.Flights) != 1 || c.Flights[0].Length != 1 || len(c.Landings) != 0 {
+		return issue("stair_flights", path, "a ladder is one flight of one cell: risers = rungs, length 1, no landing")
+	}
+	clearance := c.ClearanceMM
+	if clearance == 0 {
+		clearance = DefaultClearanceMM
+	}
+	if clearance < DefaultClearanceMM || clearance > 10000 {
+		return issue("connector_definition", path+".clearance_mm", fmt.Sprintf("headroom clearance must be at least %d mm", DefaultClearanceMM))
+	}
+	rise := to.elevation - from.elevation
+	rungs := c.Flights[0].Risers
+	if rungs < 3 {
+		return issue("stair_flights", path+".flights", "a ladder has at least 3 rungs")
+	}
+	pitch := float64(rise) / float64(rungs)
+	if pitch < MinRungPitchMM || pitch > MaxRungPitchMM {
+		return issue("ladder_rung_pitch", path, fmt.Sprintf("rung pitch %.1f mm (%d mm over %d rungs) is outside %d..%d mm", pitch, rise, rungs, MinRungPitchMM, MaxRungPitchMM))
+	}
+	length := run - 1
+	nc := NavConnector{ID: c.ID, Kind: c.Kind, FromSurface: from.id, ToSurface: to.id, From: c.From.Cell, To: c.To.Cell, Direction: c.Direction, Width: c.Width, Length: length, ClearanceMM: clearance, BottomMM: from.elevation, TopMM: to.elevation,
+		Flights: []NavFlight{{Risers: rungs, Length: length, StartStep: 0, BaseMM: from.elevation, RiserMM: pitch}}, Landings: []NavLanding{}, Balustrades: c.Balustrades, CutawayGroup: c.CutawayGroup, Footprint: []Cell{}, Nodes: []NavNode{}, Reason: c.Reason}
+	for lane := 0; lane < c.Width; lane++ {
+		footCell := Cell{c.From.Cell.X + lat.X*lane, c.From.Cell.Y + lat.Y*lane}
+		headCell := Cell{c.To.Cell.X + lat.X*lane, c.To.Cell.Y + lat.Y*lane}
+		for _, landing := range []struct {
+			s  *mdSurface
+			at Cell
+		}{{from, footCell}, {to, headCell}} {
+			if !b.inside(landing.at) || !landing.s.hasSlab[b.index(landing.at)] || landing.s.blocked[b.index(landing.at)] {
+				return issue("connector_landing", path, fmt.Sprintf("landing (%d,%d) on %s is not free walkable floor", landing.at.X, landing.at.Y, landing.s.id), c.ID)
+			}
+			key := mdKey{landing.s.id, landing.at}
+			if other, taken := b.landingOf[key]; taken {
+				return issue("connector_landing", path, fmt.Sprintf("landing (%d,%d) on %s is shared with %s", landing.at.X, landing.at.Y, landing.s.id, other), c.ID, other)
+			}
+			b.landingOf[key] = c.ID
+		}
+		b.headEdges[mdEdgeKey{to.id, headCell, oppositeSide(c.Direction)}] = c.ID
+		for s := 0; s < length; s++ {
+			at := Cell{footCell.X + step.X*(s+1), footCell.Y + step.Y*(s+1)}
+			n := b.index(at)
+			if !b.inside(at) {
+				return issue("connector_out_of_bounds", path, "ladder leaves the plan")
+			}
+			if s == 0 {
+				if !from.hasSlab[n] {
+					return issue("unsupported_stair", path, fmt.Sprintf("ladder cell (%d,%d) does not rest on the slab of %s", at.X, at.Y, from.id), c.ID)
+				}
+				if from.blocked[n] {
+					return issue("stair_overlap", path, fmt.Sprintf("ladder cell (%d,%d) overlaps an obstacle, column or another connector on %s", at.X, at.Y, from.id), c.ID)
+				}
+				from.blocked[n] = true
+			} else if !to.hasSlab[n] || !to.blocked[n] {
+				return issue("unsupported_stair", path, fmt.Sprintf("ladder cell (%d,%d) must be a blocked cell of %s (the gate and the stringers stand there)", at.X, at.Y, to.id), c.ID)
+			}
+			if owner, taken := b.nodeOwner[n]; taken {
+				return issue("stair_overlap", path, fmt.Sprintf("ladder cell (%d,%d) overlaps %s", at.X, at.Y, owner), c.ID, owner)
+			}
+			height := to.elevation - StepAcrossMM
+			if s == length-1 {
+				height = to.elevation
+			}
+			node := NavNode{Plan: at, Lane: lane, Step: s, HeightMM: height}
+			b.nodeAt[n] = node
+			b.nodeOwner[n] = c.ID
+			nc.Footprint = append(nc.Footprint, at)
+			nc.Nodes = append(nc.Nodes, node)
+		}
+	}
+	b.nav0().Connectors = append(b.nav0().Connectors, nc)
+	return nil
 }

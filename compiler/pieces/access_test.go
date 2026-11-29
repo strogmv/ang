@@ -1,11 +1,12 @@
 package pieces
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
 
-var accessRules = PieceAccessRules{PitchMin: 254, PitchMax: 356, ClearMin: 406, SpiralClearMin: 600, SpiralRiserMax: 220, CageFrom: 5000, RestEvery: 8000, GuardMin: 1100, RailGap: 50}
+var accessRules = PieceAccessRules{PitchMin: 254, PitchMax: 356, ClearMin: 406, SpiralClearMin: 600, SpiralRiserMax: 220, CageFrom: 5000, RestEvery: 8000, GuardMin: 1100, RailGap: 50, ClimbEntryAP: 1, ClimbGateAP: 1, LadderAPPerMetre: 2, SpiralAPPerMetre: 1}
 
 func accessKind(k PieceKind) PieceKind {
 	k.Cover = PieceDerivedCover(k, fixtureRule)
@@ -157,5 +158,75 @@ func TestSpiralNormsAndSides(t *testing.T) {
 		if got := PieceLocalPoint(k, rot, [2]int{140, 250}, 500); got != want {
 			t.Fatal(rot, got, want)
 		}
+	}
+}
+
+func TestClimbCostAndWhoMayClimb(t *testing.T) {
+	ladder := PieceAccess{Kind: "ladder", Height: 3000}
+	if got := ladder.ClimbCost(accessRules); got != 8 {
+		t.Fatal("a 3 m ladder costs 8 AP (1 + 3*2 + 1), got", got)
+	}
+	if got := (PieceAccess{Kind: "ladder", Height: 2500}).ClimbCost(accessRules); got != 8 {
+		t.Fatal("2.5 m rounds up to 3 metres, got", got)
+	}
+	if got := (PieceAccess{Kind: "spiral", Height: 2795}).ClimbCost(accessRules); got != 5 {
+		t.Fatal("a spiral rises at 1 AP per metre, got", got)
+	}
+	if err := ladder.CheckClimb(PieceClimber{APLeft: 8}, accessRules); err != nil {
+		t.Fatal(err)
+	}
+	for code, who := range map[string]PieceClimber{
+		"climb-combat": {InCombat: true, APLeft: 99}, "climb-cart": {PushesCart: true, APLeft: 99},
+		"climb-hands": {LoadInHands: true, APLeft: 99}, "climb-ap": {APLeft: 7},
+	} {
+		err := ladder.CheckClimb(who, accessRules)
+		var rule *PieceRuleError
+		if !errors.As(err, &rule) || rule.Code != code {
+			t.Fatal(code, err)
+		}
+	}
+}
+
+// The SDK of a level with a landing and a ladder over it: a deck, consoles on the wall, the wall, the guard as obstacles of the deck, the
+// ladder connector (its gate is one cell: the foot two cells out, the head one cell in front).
+func TestServiceDecksForLandingAndLadder(t *testing.T) {
+	c := accessCatalog()
+	ladder1 := accessKind(PieceKind{ID: "ladder1.t", Layer: "structure", Footprint: PieceRect{W: 1, H: 1}, Height: 1200, Passable: false,
+		Volumes: []PieceVolume{{Rect: PieceRect{W: 1, H: 1}, Top: 1200, Blocks: true}},
+		Access: &PieceAccess{Kind: "ladder", Height: 3000, Rungs: 10, Clear: 600, Guard: 1100, Gate: 700, Outward: "south",
+			Foot: [2][2]int{{-130, 630}, {700, 1460}}, Top: [2]int{250, 250}, Joints: [][2]int{{-110, 250}, {610, 250}},
+			Climb: []PieceBox{{Min: [3]int{-130, 500, 0}, Max: [3]int{630, 1460, 5000}}}}})
+	wall := accessKind(PieceKind{ID: "wall.t", Layer: "structure", Footprint: PieceRect{W: 1, H: 10}, Height: 100, Passable: true, WallBottom: -4300})
+	short := func(id string, start, end int) PieceKind {
+		return accessKind(PieceKind{ID: id, Layer: "structure", Footprint: PieceRect{W: 1, H: 1}, Height: 1100, Passable: false,
+			Volumes: []PieceVolume{{Rect: PieceRect{W: 1, H: 1}, Top: 1100, Blocks: true}}, Guard: &PieceGuard{Height: 1100, Outward: "south", Start: start, End: end}})
+	}
+	guard := accessKind(PieceKind{ID: "guard.t", Layer: "lower", Footprint: PieceRect{W: 3, H: 3}, Height: 1100, Passable: false, LevelMM: -3000, Rail: 1100, WallSide: "west",
+		Volumes: []PieceVolume{{Rect: PieceRect{X: 0, Y: 0, W: 3, H: 1}, Top: 1100, Blocks: true}}})
+	c.Kinds = []PieceKind{c.Kinds[0], ladder1, short("rail.a", 0, -110), short("rail.b", -110, 0), guard, wall}
+	l := &c.Levels[0]
+	l.Fixed = []PiecePlaced{{ID: "ladder.1", Kind: "ladder1.t", At: PieceCell{X: 14, Y: 9}, Rotation: 270, Reason: "r"},
+		{ID: "rail.n", Kind: "rail.b", At: PieceCell{X: 14, Y: 8}, Rotation: 270, Reason: "r"}, {ID: "rail.s", Kind: "rail.a", At: PieceCell{X: 14, Y: 10}, Rotation: 270, Reason: "r"},
+		{ID: "landing.1", Kind: "guard.t", At: PieceCell{X: 15, Y: 8}, Reason: "r"}, {ID: "wall.1", Kind: "wall.t", At: PieceCell{X: 14, Y: 5}, Reason: "bank wall"}}
+	layout, err := c.Place("level.t", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := c.serviceDecks(layout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]int{"decks": 1, "supports": 2, "railings": 0, "connectors": 1, "obstacles_extra": 1} {
+		if got := len(out[key].([]any)); got != want {
+			t.Fatalf("%s: %d, want %d: %v", key, got, want, out[key])
+		}
+	}
+	conn := out["connectors"].([]any)[0].(map[string]any)
+	if conn["direction"] != "west" || conn["width"] != 1 || conn["from"].(map[string]any)["cell"] != (PieceCell{X: 16, Y: 9}) || conn["to"].(map[string]any)["cell"] != (PieceCell{X: 13, Y: 9}) {
+		t.Fatal(conn)
+	}
+	wallSupport := out["supports"].([]any)[1].(map[string]any)
+	if wallSupport["kind"] != "retaining_wall" || wallSupport["depth_mm"] != 1050 {
+		t.Fatal(wallSupport)
 	}
 }

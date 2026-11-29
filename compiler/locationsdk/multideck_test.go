@@ -143,7 +143,7 @@ func TestMultideckRejectsUnsafeOrUnsupportedGeometry(t *testing.T) {
 		{"landing blocked", "connector_landing", func(l *Layout) {
 			l.Obstacles = append(l.Obstacles, Obstacle{ID: "crate", Surface: "floor", Rect: Rect{4, 18, 1, 1}, TopMM: 900, BlocksMovement: true, Style: "panel", Reason: "crate"})
 		}},
-		{"ladder reserved", "unsupported_connector_kind", func(l *Layout) { l.Connectors[0].Kind = "ladder" }},
+		{"ramp reserved", "unsupported_connector_kind", func(l *Layout) { l.Connectors[0].Kind = "ramp" }},
 		{"lift is transport", "transport_connector_reserved", func(l *Layout) { l.Connectors[0].Kind = "lift" }},
 		{"other location", "cross_location_connector", func(l *Layout) { l.Connectors[0].To.Location = "elsewhere" }},
 		{"missing railing", "unprotected_deck_edge", func(l *Layout) { l.Railings = l.Railings[1:] }},

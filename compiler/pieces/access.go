@@ -21,6 +21,12 @@ type PieceAccessRules struct {
 	RestEvery      int `json:"rest_every_mm"`       // no run without a rest platform longer than this
 	GuardMin       int `json:"guard_min_mm"`        // guard rail at the top exit and on a spiral's landing
 	RailGap        int `json:"rail_gap_mm"`         // the upper floor's rail must end this close to the stringer return
+	// What a climb costs in action points: getting on, the gate at the top, and per metre of rise (a ladder; a spiral stair is a
+	// walk up, cheaper). Decision 28.11: 1 + 1 + 2 per metre, so a 3 m ladder is 8 AP, more than a 6 AP turn.
+	ClimbEntryAP     int `json:"climb_entry_ap"`
+	ClimbGateAP      int `json:"climb_gate_ap"`
+	LadderAPPerMetre int `json:"ladder_ap_per_m"`
+	SpiralAPPerMetre int `json:"spiral_ap_per_m"`
 }
 
 type PieceBox struct {
@@ -102,7 +108,7 @@ func (a PieceAccess) Check(id string, r PieceAccessRules) error {
 	if a.Height < 1 || a.Clear < 1 || a.Guard < 1 {
 		return fail("access-passport", "height, clear width and guard height are required")
 	}
-	if r.PitchMin < 1 || r.PitchMax < r.PitchMin || r.ClearMin < 1 || r.CageFrom < 1 || r.RestEvery < 1 || r.GuardMin < 1 {
+	if r.PitchMin < 1 || r.PitchMax < r.PitchMin || r.ClearMin < 1 || r.CageFrom < 1 || r.RestEvery < 1 || r.GuardMin < 1 || r.LadderAPPerMetre < 1 || r.SpiralAPPerMetre < 1 || r.ClimbEntryAP < 0 || r.ClimbGateAP < 0 {
 		return fail("access-rules", "access rules are not set")
 	}
 	if a.Guard < r.GuardMin {
@@ -348,14 +354,24 @@ func (c PieceCatalog) validateAccessKind(k PieceKind) error {
 	if k.Layer == "lower" {
 		// a landing has a rail (a body may stand on it, PieceAccess.Foot is checked against it); a channel bed, a beam or a wall
 		// below the base floor has none (Rail 0): nobody stands there, so it can never be a landing
-		if k.LevelMM >= 0 || k.Rail < 0 || len(k.Volumes) > 0 || !k.Passable || k.Access != nil || k.Guard != nil {
-			return fmt.Errorf("pieces %s: a lower piece needs a level below the base floor, no volumes, and is passable", k.ID)
+		// volumes of a lower piece stand on ITS OWN floor (0 = the level of the piece), not on the base floor: the guard of a landing
+		// that blocks its edge cells for the body; they never enter the base floor's obstacles
+		if k.LevelMM >= 0 || k.Rail < 0 || k.Access != nil || k.Guard != nil {
+			return fmt.Errorf("pieces %s: a lower piece needs a level below the base floor", k.ID)
+		}
+		for _, v := range k.Volumes {
+			if v.Bottom != 0 || !v.Blocks || v.Top > max(k.Rail, 1) {
+				return fmt.Errorf("pieces %s: a lower piece's volume is a blocker on its own floor, up to its rail (%d mm)", k.ID, k.Rail)
+			}
 		}
 	} else if k.LevelMM != 0 || k.Rail != 0 {
 		return fmt.Errorf("pieces %s: level and rail belong to the lower layer", k.ID)
 	}
+	if k.WallSide != "" && (k.Layer != "lower" || k.Rail < 1 || PieceTurnSide(k.WallSide, 0) == "") || k.WallBottom != 0 && (k.Layer != "structure" || k.WallBottom >= 0) {
+		return fmt.Errorf("pieces %s: a landing (lower, with a rail) has a wall side; a retaining wall (structure) goes down below the base floor", k.ID)
+	}
 	if k.Guard != nil {
-		if k.Layer != "structure" || k.Guard.Height < c.AccessRules.GuardMin || k.Guard.Start < 0 || k.Guard.End < 0 || PieceTurnSide(k.Guard.Outward, 0) == "" {
+		if k.Layer != "structure" || k.Guard.Height < c.AccessRules.GuardMin || k.Guard.Start < -500 || k.Guard.End < -500 || PieceTurnSide(k.Guard.Outward, 0) == "" {
 			return fmt.Errorf("pieces %s: guard rail: structure layer, height from %d mm, outward side", k.ID, c.AccessRules.GuardMin)
 		}
 		top := 0
@@ -405,6 +421,43 @@ func (c PieceCatalog) checkAccessPlaced(l PieceLayout, floor, solid map[PieceCel
 		if err := c.CheckPlaced(k, p, floor, guard, solid, lowers); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// ClimbCost is the action points one climb takes, up or down: getting on, the rise at the kind's rate (rounded up to a
+// whole point per started metre) and the gate at the top.
+func (a PieceAccess) ClimbCost(r PieceAccessRules) int {
+	rate := r.LadderAPPerMetre
+	if a.Kind == "spiral" {
+		rate = r.SpiralAPPerMetre
+	}
+	metres := (a.Height + 999) / 1000
+	return r.ClimbEntryAP + metres*rate + r.ClimbGateAP
+}
+
+// PieceClimber is what the rules need to know of the one who wants to climb.
+type PieceClimber struct {
+	InCombat    bool // a ladder is no place for a fight: nobody attacks, parries or dodges on it
+	PushesCart  bool // carts and stretchers go by the lifting deck or the freight lift
+	LoadInHands bool // both hands are on the rungs: no two-handed load, no weapon drawn
+	APLeft      int
+}
+
+// CheckClimb says whether the climber may start this climb now; the code is the reason (the same names the tests and the
+// client's refusal texts use).
+func (a PieceAccess) CheckClimb(c PieceClimber, r PieceAccessRules) error {
+	fail := func(code, detail string) error { return &PieceRuleError{ID: a.Kind, Code: code, Detail: detail} }
+	switch {
+	case c.InCombat:
+		return fail("climb-combat", "no climbing in a fight")
+	case c.PushesCart:
+		return fail("climb-cart", "a cart does not go up a ladder")
+	case c.LoadInHands:
+		return fail("climb-hands", "both hands are on the rungs: put the load down or put the weapon away")
+	}
+	if cost := a.ClimbCost(r); c.APLeft < cost {
+		return fail("climb-ap", fmt.Sprintf("the climb takes %d action points, %d left", cost, c.APLeft))
 	}
 	return nil
 }

@@ -55,11 +55,26 @@ func (r *Runtime) pieceWorld(id string, seed uint64) (worldData, error) {
 	if err = v.Prepare(); err != nil {
 		return w, err
 	}
+	terrain := layout.Terrain
+	var links []behavior.LifeLink
+	// Pieces below the base floor (a service landing with its ladder) make a second surface: the level's compiled multi-deck layout
+	// (the SDK of the pieces: the landing as a deck, the ladder as a connector) is the navigation, the same plane the client draws.
+	if sdk, ok := r.sdkWorlds[behavior.PieceSDKLayoutID]; ok {
+		if compiled := sdk.Decks[behavior.PieceSDKLayoutID]; compiled != nil && len(compiled.Surfaces) > 1 {
+			if loc, found := sdk.Life.Locations[behavior.PieceSDKLayoutID]; found && len(loc.Terrain) == compiled.NavDepth {
+				copied := *compiled
+				v = &copied
+				terrain = loc.Terrain
+				links = append(links, loc.Links...)
+			}
+		}
+	}
 	w.Decks[id] = v
 	w.Life.Decks = w.Decks
 	w.Life.Walkable = w.Walkable
 	place := w.Life.Locations[id]
-	place.Terrain = layout.Terrain
+	place.Terrain = terrain
+	place.Links = links
 	place.CellMM = 500
 	place.InitialLayoutKnown = true
 	w.Life.Locations[id] = place
@@ -145,7 +160,7 @@ func (r *Runtime) pieceWorld(id string, seed uint64) (worldData, error) {
 	w.Config.Seed = int64(seed)
 	w.Config.CaptureDemo = demoPolicy{}
 	w.Spawn = location(positions[0])
-	w.Terrain = layout.Terrain
+	w.Terrain = terrain
 	w.Entities = nil
 	w.Scene.Cameras = nil
 	w.Region = regionCatalog{}

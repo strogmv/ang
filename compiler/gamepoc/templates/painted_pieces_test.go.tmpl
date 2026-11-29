@@ -316,3 +316,63 @@ func BenchmarkPaintedPiecesMarketTick(b *testing.B) {
 		}
 	}
 }
+
+// The service ladder of the bridge: the hero walks from the hall edge down to the landing through the ladder's connector and back; the
+// landing is a second surface 3 m lower, the climb passes the connector's two cells.
+func TestPaintedPiecesLadderJoinsTheHallEdgeAndTheLanding(t *testing.T) {
+	r, err := New(t.TempDir(), "pieces-ladder")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.world.PaintedPieces == nil {
+		t.Fatal("the piece catalog is required: a missing catalog must fail, not skip")
+	}
+	def := r.world.PaintedPieces.Levels[0]
+	r.SetDeveloperMode(true)
+	c := &connection{out: make(chan *pb.ServerMessage, 32), stop: make(chan struct{})}
+	r.command(input{client: c, msg: &pb.ClientMessage{Msg: &pb.ClientMessage_NewGame{NewGame: &pb.PocNewGameRequest{Epoch: r.state.Epoch, Scenario: "pieces:" + def.ID, Seed: int64(def.Seed), RequestId: "ladder"}}}})
+	if r.currentLevel() != def.ID {
+		t.Fatal("did not enter the bridge")
+	}
+	v := r.world.Decks[def.ID]
+	if v == nil || len(v.Surfaces) != 2 || len(v.Connectors) != 1 || v.Connectors[0].Nodes[0].HeightMM != -200 {
+		t.Fatalf("the bridge's deck volume must carry the landing and the ladder: %+v", v)
+	}
+	landing := behavior.Cell{X: 13, Y: v.Surfaces[1].NavRow + 20}
+	edge := behavior.Cell{X: 10, Y: 20}
+	nodes := map[behavior.Cell]bool{}
+	for _, n := range v.Connectors[0].Nodes {
+		nodes[n.Nav] = true
+	}
+	walk := func(to behavior.Cell, viaLadder bool) bool {
+		if !r.lifeWalkTo(to) {
+			return false
+		}
+		passed := false
+		for tick := 0; tick < 2000; tick++ {
+			r.state.Tick++
+			if err = r.advanceLifeFrameBy(1); err != nil {
+				t.Fatal(err)
+			}
+			at := r.state.Life.Actor(playerActorID).Position
+			passed = passed || nodes[at]
+			if at == to {
+				return passed || !viaLadder
+			}
+		}
+		return false
+	}
+	// the hero starts on the hall: first to the edge in front of the gate, then down, then up again
+	if !walk(edge, false) {
+		t.Fatal("hero cannot reach the hall edge in front of the ladder")
+	}
+	if !walk(landing, true) {
+		t.Fatal("hero did not get down the ladder to the landing")
+	}
+	if _, height, surface, ok := v.Locate(r.state.Life.Actor(playerActorID).Position); !ok || surface != 1 || height != -3000 {
+		t.Fatalf("hero is not on the landing: surface %d height %d", surface, height)
+	}
+	if !walk(edge, true) {
+		t.Fatal("hero did not climb back up to the hall edge")
+	}
+}

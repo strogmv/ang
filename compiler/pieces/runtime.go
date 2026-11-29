@@ -9,6 +9,9 @@ import (
 	"slices"
 )
 
+// PieceSDKLayoutID is the id of the compiled multi-deck layout every pieces level is written as (WriteSDK, pilot_bridge_sdk).
+const PieceSDKLayoutID = "example.pilot_bridge"
+
 // PieceBodyPen is the ordinary Life body's disk/rectangle penetration test.
 // The builder checks the same body against the same blocked grid squares.
 func PieceBodyPen(x, y, x0, y0, x1, y1, r float64) float64 {
@@ -105,6 +108,10 @@ type PieceKind struct {
 	// Access is the passport of a ladder or spiral stair, Guard marks a guard rail along a floor edge (access.go).
 	Access *PieceAccess `json:"access,omitempty"`
 	Guard  *PieceGuard  `json:"guard,omitempty"`
+	// WallSide: the side (piece frame) of a landing where the bank wall stands; WallBottom: a retaining wall piece goes down to this
+	// height (negative, under the base floor). The SDK of the level gets the landing as a deck on consoles anchored to the wall.
+	WallSide   string `json:"wall_side,omitempty"`
+	WallBottom int    `json:"wall_bottom_mm,omitempty"`
 }
 type PiecePlaced struct {
 	ID       string    `json:"id"`
@@ -436,6 +443,9 @@ func (c PieceCatalog) Place(id string, seed uint64) (PieceLayout, error) {
 			unique[k.ID] = true
 		}
 		for _, v := range k.Volumes {
+			if k.Layer == "lower" {
+				break // on its own floor, below the base: the SDK gets them as obstacles of the landing's deck (serviceDecks)
+			}
 			v.Rect = PieceRotateRect(v.Rect, k, p.Rotation)
 			v.Rect.X += p.At.X
 			v.Rect.Y += p.At.Y

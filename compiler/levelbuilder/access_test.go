@@ -17,6 +17,7 @@ func accessFixture() (BuilderCatalog, BuilderLayout) {
 	c.Pieces.AccessRules.PitchMin, c.Pieces.AccessRules.PitchMax, c.Pieces.AccessRules.ClearMin = 254, 356, 406
 	c.Pieces.AccessRules.SpiralClearMin, c.Pieces.AccessRules.SpiralRiserMax, c.Pieces.AccessRules.CageFrom = 600, 220, 5000
 	c.Pieces.AccessRules.RestEvery, c.Pieces.AccessRules.GuardMin, c.Pieces.AccessRules.RailGap = 8000, 1100, 50
+	c.Pieces.AccessRules.LadderAPPerMetre, c.Pieces.AccessRules.SpiralAPPerMetre, c.Pieces.AccessRules.ClimbEntryAP, c.Pieces.AccessRules.ClimbGateAP = 2, 1, 1, 1
 	l := BuilderLayout{
 		Surfaces: []BuilderSurface{
 			{ID: "upper", Rect: PieceRect{X: 0, Y: 0, W: 10, H: 10}, Height: 3000, Walkable: true, Boundary: "rail", BoundaryHeight: 1100},
