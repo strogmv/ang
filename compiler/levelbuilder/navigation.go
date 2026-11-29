@@ -245,6 +245,45 @@ func (c BuilderCatalog) NavigationState(l BuilderLayout, closed map[string]bool)
 	return n, nil
 }
 
+// ladderGeometry is where a ladder link stands in the layout: its gate cell (centre, at the height of the upper floor), the cell
+// step one cell outward of the wall plane (dx, dy; the climber's side) and its passport. In the model's frame the footprint cell is the
+// gate cell on the upper floor and the wall plane is its far side.
+func (c BuilderCatalog) ladderGeometry(l BuilderLayout, v BuilderVertical) (gate BuilderPoint, dx, dy int, k PieceKind, err error) {
+	k, m, err := c.accessLinkNorms(l.Models, v)
+	if err != nil {
+		return gate, 0, 0, k, accessFail(l, v, err, BuilderPoint{})
+	}
+	a := k.Access
+	lateral := a.Top[0]
+	plane := accessPoint(k, m, [2]int{lateral, 500}, 0)
+	gate = accessPoint(k, m, [2]int{lateral, 250}, 0)
+	outer := accessPoint(k, m, [2]int{lateral, 750}, 0)
+	dx, dy = (outer.X-gate.X)/500, (outer.Y-gate.Y)/500
+	if gate.X%500 != 250 || gate.Y%500 != 250 || builderAbs(dx)+builderAbs(dy) != 1 || plane.X != gate.X+250*dx || plane.Y != gate.Y+250*dy {
+		return gate, 0, 0, k, builderFail(l, "access-cell", v.ID, "", gate, "the ladder's gate cell must be a whole cell of the grid with its wall plane on the cell's far side")
+	}
+	gate.Z = v.Nodes[1].Z
+	return gate, dx, dy, k, nil
+}
+
+// ladderOpensEdge says whether a ladder link opens the edge of an upper floor's cell: the face of its gate cell toward the climber.
+// Nothing else near it is excused; the gate is the one gap in the guard of the upper floor's edge.
+func (c BuilderCatalog) ladderOpensEdge(l BuilderLayout, centre, d BuilderPoint) bool {
+	for _, v := range l.Vertical {
+		if v.Kind != "ladder" || len(v.Nodes) != 2 {
+			continue
+		}
+		gate, dx, dy, _, err := c.ladderGeometry(l, v)
+		if err != nil {
+			continue
+		}
+		if centre.X == gate.X && centre.Y == gate.Y && centre.Z == gate.Z && d.X == 500*dx && d.Y == 500*dy {
+			return true
+		}
+	}
+	return false
+}
+
 // ladderNavigation is the connector of a ladder link: the SDK's one-cell ladder in the builder's own rows. In the model's frame the
 // footprint cell is the gate cell on the upper floor (the wall plane is its far side); outward of the plane lie the cell of the
 // climbing line (the first node, its height a step under the top) and the landing cell on the foot floor; beyond the gate lies the
@@ -252,20 +291,12 @@ func (c BuilderCatalog) NavigationState(l BuilderLayout, closed map[string]bool)
 // stands in are shut to walking (the gate cell on the upper floor, the climbing cell on the foot floor).
 func (c BuilderCatalog) ladderNavigation(l BuilderLayout, v BuilderVertical, n *BuilderNavigation) (BuilderNavConnector, []BuilderNavLink, []PieceCell, error) {
 	var conn BuilderNavConnector
-	k, m, err := c.accessLinkNorms(l.Models, v)
+	gate, dx, dy, k, err := c.ladderGeometry(l, v)
 	if err != nil {
-		return conn, nil, nil, accessFail(l, v, err, BuilderPoint{})
+		return conn, nil, nil, err
 	}
 	a := k.Access
 	foot, top := v.Nodes[0], v.Nodes[1]
-	lateral := a.Top[0]
-	plane := accessPoint(k, m, [2]int{lateral, 500}, 0)
-	gate := accessPoint(k, m, [2]int{lateral, 250}, 0)
-	outer := accessPoint(k, m, [2]int{lateral, 750}, 0)
-	dx, dy := (outer.X-gate.X)/500, (outer.Y-gate.Y)/500 // one cell outward of the wall plane, in plan cells
-	if gate.X%500 != 250 || gate.Y%500 != 250 || builderAbs(dx)+builderAbs(dy) != 1 || plane.X != gate.X+250*dx || plane.Y != gate.Y+250*dy {
-		return conn, nil, nil, builderFail(l, "access-cell", v.ID, "", gate, "the ladder's gate cell must be a whole cell of the grid with its wall plane on the cell's far side")
-	}
 	cellAt := func(steps int, z int) BuilderPoint { // the centre of the cell `steps` outward of the gate cell
 		return BuilderPoint{X: gate.X + steps*dx*500, Y: gate.Y + steps*dy*500, Z: z}
 	}
@@ -293,5 +324,20 @@ func (c BuilderCatalog) ladderNavigation(l BuilderLayout, v BuilderVertical, n *
 		return conn, nil, nil, builderFail(l, "access-landing", v.ID, "", foot, "the ladder's landing, climbing cell, gate cell and head cell must lie on floors of its two heights")
 	}
 	links := []BuilderNavLink{{A: atLanding, B: conn.Nodes[0].Nav}, {A: conn.Nodes[1].Nav, B: atHead}}
-	return conn, links, []PieceCell{atClimbCell, atGateCell}, nil
+	shut := []PieceCell{atClimbCell, atGateCell}
+	if a.Caged {
+		// a cage is wider than the cell: its hoops and bars stand over the cells on both sides of the climbing cell and of the landing cell (the picture
+		// check finds them in the middle of those cells), so a body does not walk there either
+		for _, row := range []int{1, 2} { // the climbing row and the landing row: the cage reaches 950 mm out from the wall plane
+			for _, side := range []int{-1, 1} {
+				at := cellAt(row, foot.Z)
+				at.X += side * builderAbs(dy) * 500
+				at.Y += side * builderAbs(dx) * 500
+				if beside, ok := n.NavAt(at); ok {
+					shut = append(shut, beside)
+				}
+			}
+		}
+	}
+	return conn, links, shut, nil
 }

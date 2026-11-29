@@ -415,7 +415,7 @@ func (c BuilderCatalog) Check(l BuilderLayout) error {
 			}
 		}
 		for _, s := range l.Surfaces {
-			if m.Mount != "wall" && s.ID == m.Support && builderAbs(s.Height-m.At.Z) <= 1 {
+			if m.Mount != "wall" && s.ID == m.Support && (builderAbs(s.Height-m.At.Z) <= 1 || builderAbs(s.Height-bottom) <= 1) { // the model's origin, or its lowest point (a ladder's origin is its upper floor)
 				found = true
 				base = builderContactPlan(g, drawn[m.ID], s.Height)
 				under = builderPlanWithin(base, append(plan, BuilderBox{Min: BuilderPoint{s.Rect.X * 500, s.Rect.Y * 500, 0}, Max: BuilderPoint{(s.Rect.X + s.Rect.W) * 500, (s.Rect.Y + s.Rect.H) * 500, 0}}))
@@ -890,6 +890,10 @@ func (c BuilderCatalog) boundaryEdges(l BuilderLayout) ([]builderEdge, error) {
 							}
 						}
 					}
+					// a ladder opens one face of the upper floor: the gate cell's, toward the climber (the guard stops at the gate)
+					if !opening && c.ladderOpensEdge(l, centre, d) {
+						opening = true
+					}
 					if !opening {
 						out = append(out, builderEdge{Surface: s.ID, Kind: s.Boundary, At: at, Normal: d, Height: height})
 					}
@@ -909,7 +913,7 @@ func (c BuilderCatalog) checkBoundaries(l BuilderLayout, g builderGeometry) erro
 	}
 	for _, e := range edges {
 		if !builderWallCovers(g, e.At, e.Normal, e.Height) {
-			return builderFail(l, "wall-gap", e.Surface, "expanded mesh boundary", e.At, "actual edge faces leave an uncovered wall/railing-base interval")
+			return builderFail(l, "wall-gap", e.Surface, "expanded mesh boundary", e.At, fmt.Sprintf("actual edge faces leave an uncovered wall/railing-base interval (face normal %+v, height %d)", e.Normal, e.Height))
 		}
 	}
 	for _, p := range l.Ports {

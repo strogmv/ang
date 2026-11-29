@@ -433,6 +433,10 @@ func (r *Runtime) builderCommand(q *pb.PocLifeCommand) error {
 		}
 	case "exit", "guarded_exit":
 		r.state.BuilderCompleted = true
+	case "inspect":
+		// a job of the maintenance bay done by hand (the 24 V junction, the gate's drive valves, the high lamp): no item, the run keeps
+		// that it was done
+		run.Items["work."+use.ID] = true
 	default:
 		return fmt.Errorf("builder: %s is not worked by hand", use.ID)
 	}

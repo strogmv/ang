@@ -57,7 +57,8 @@ func (c BuilderCatalog) accessLinkNorms(models []BuilderModel, v BuilderVertical
 	return k, m, nil
 }
 
-// accessPoint is a point of the model's piece frame on the layout; z is measured from the foot floor.
+// accessPoint is a point of the model's piece frame on the layout; z is measured from the foot floor. The ladder's GLB has its origin at the
+// upper floor (its node is lowered by the ladder's height, the foot floor lies Height under At.Z): At.Z is the upper floor's height.
 func accessPoint(k PieceKind, m BuilderModel, pt [2]int, z int) BuilderPoint {
 	q := builderLocalPoint(k, m.Rotation, pt, 500)
 	return BuilderPoint{X: m.At.X + q[0], Y: m.At.Y + q[1], Z: m.At.Z - k.Access.Height + z}

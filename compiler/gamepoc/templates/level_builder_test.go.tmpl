@@ -781,3 +781,176 @@ func TestLevelBuilderFrozenTestStartOpensInPublicGame(t *testing.T) {
 		}
 	}
 }
+
+// The ladders of the frozen test level (its maintenance bay) work: from each landing the hero climbs to the top of its podium and back down,
+// straight up the climbing line, at the climbing pace, and stands at the heights of the floors the link joins. Every ladder link of the
+// frozen layout is walked; the level has at least the three of the bay (a 3 m, a 4 m and a caged 5 m one).
+func TestLevelBuilderFrozenLevelLaddersAreClimbed(t *testing.T) {
+	r, err := New(t.TempDir(), "builder-frozen-ladders")
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog := builderTestCatalog(t)
+	var def behavior.BuilderLevel
+	for _, d := range catalog.Levels {
+		if d.Frozen != nil && def.ID == "" {
+			def = d
+		}
+	}
+	start := *r.canonicalWorld.Start
+	start.Mode, start.TestLevel, start.TestKind = "test_bridge", def.ID, "builder"
+	r.canonicalWorld.Start = &start
+	file := r.canonicalWorld.HeroFile
+	choice := &pb.PocHeroFileChoice{Profile: file.Default.Profile, Strengths: file.Default.Strengths, Episodes: file.Default.Episodes, Portrait: file.Default.Portrait}
+	c := &connection{out: make(chan *pb.ServerMessage, 64), stop: make(chan struct{})}
+	r.command(input{client: c, msg: &pb.ClientMessage{Msg: &pb.ClientMessage_NewGame{NewGame: &pb.PocNewGameRequest{Epoch: r.state.Epoch, Scenario: "builder:" + def.ID, Seed: int64(def.Seed), RequestId: "builder-ladders", HeroFile: choice}}}})
+	if r.currentLevel() != def.ID {
+		t.Fatal("did not enter the frozen level")
+	}
+	v := r.world.Decks[def.ID]
+	if v == nil || !v.HasLadder() {
+		t.Fatal("the frozen level's deck volume carries no ladder")
+	}
+	links := r.world.Life.Locations[def.ID].Links
+	partner := func(cell behavior.Cell) behavior.Cell { // the floor cell a link joins a connector node to
+		for _, l := range links {
+			if l.A == cell {
+				return l.B
+			}
+			if l.B == cell {
+				return l.A
+			}
+		}
+		t.Fatalf("no link at %+v", cell)
+		return cell
+	}
+	climbed := map[string]bool{}
+	cell := float64(r.world.Life.Locations[def.ID].CellMM)
+	for _, conn := range v.Connectors {
+		line, ok := conn.LadderLine(cell)
+		if !ok {
+			continue
+		}
+		landing, head := partner(conn.Nodes[0].Nav), partner(conn.Nodes[len(conn.Nodes)-1].Nav)
+		nodes := map[behavior.Cell]bool{}
+		for _, n := range conn.Nodes {
+			nodes[n.Nav] = true
+		}
+		_, footHeight, _, ok1 := v.Locate(landing)
+		_, topHeight, _, ok2 := v.Locate(head)
+		if !ok1 || !ok2 || topHeight-footHeight != conn.TopMM-conn.BottomMM || topHeight != conn.TopMM {
+			t.Fatalf("%s: the landing (%d) and the head (%d) are not the floors the ladder joins (%d..%d)", conn.ID, footHeight, topHeight, conn.BottomMM, conn.TopMM)
+		}
+		parkActor(r, playerActorID, def.ID, landing)
+		r.syncLifeHero()
+		walk := func(to behavior.Cell) (seconds float64, onTheRungs int) {
+			if !r.lifeWalkTo(to) {
+				t.Fatalf("%s: the hero cannot start for %+v", conn.ID, to)
+			}
+			passed := false
+			for tick := 0; tick < 6000; tick++ {
+				r.state.Tick++
+				if err = r.advanceLifeFrameBy(1); err != nil {
+					t.Fatal(err)
+				}
+				hero := r.state.Life.Actor(playerActorID)
+				if b := hero.Body; b != nil {
+					d := line.At(b.X, b.Y)
+					if z := line.Height(d); z > float64(conn.BottomMM)+400 && z < float64(conn.TopMM)-400 {
+						onTheRungs++
+						if d > -float64(conn.RungOffsetMM)+5 || d < -float64(conn.RungOffsetMM+conn.EntryRunMM)-5 {
+							t.Fatalf("%s: the body on the rungs is %.0f mm from the wall plane, the climbing line is %d mm", conn.ID, d, conn.RungOffsetMM)
+						}
+					}
+				}
+				passed = passed || nodes[hero.Position]
+				if hero.Position == to {
+					if !passed {
+						t.Fatalf("%s: the hero got to %+v without the ladder", conn.ID, to)
+					}
+					return float64(tick) / float64(r.world.Config.TickHz), onTheRungs
+				}
+			}
+			t.Fatalf("%s: the hero did not get to %+v", conn.ID, to)
+			return 0, 0
+		}
+		up, onUp := walk(head)
+		down, onDown := walk(landing)
+		rise := float64(conn.TopMM-conn.BottomMM) / 1000
+		// at the climbing pace (0.27 of the walk, 0.45 m/s) plus the walk to and from the line
+		for _, seconds := range []float64{up, down} {
+			if seconds < rise/0.6 || seconds > rise/0.2+6 {
+				t.Fatalf("%s: a climb of %.1f m took %.1f s", conn.ID, rise, seconds)
+			}
+		}
+		if onUp < 20 || onDown < 20 {
+			t.Fatalf("%s: the body spent %d / %d samples on the rungs", conn.ID, onUp, onDown)
+		}
+		climbed[conn.ID] = true
+	}
+	if len(climbed) < 3 {
+		t.Fatalf("the frozen level has %d climbable ladders, the bay has three: %v", len(climbed), climbed)
+	}
+}
+
+// The jobs at the top of the bay's podiums are worked by hand: the hero standing at the approach does one (the run keeps it, no item),
+// from further away he is told he is too far, and every job has its text in both languages.
+func TestLevelBuilderFrozenBayJobsAreWorkedByHand(t *testing.T) {
+	r, err := New(t.TempDir(), "builder-frozen-jobs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog := builderTestCatalog(t)
+	var def behavior.BuilderLevel
+	for _, d := range catalog.Levels {
+		if d.Frozen != nil && def.ID == "" {
+			def = d
+		}
+	}
+	start := *r.canonicalWorld.Start
+	start.Mode, start.TestLevel, start.TestKind = "test_bridge", def.ID, "builder"
+	r.canonicalWorld.Start = &start
+	file := r.canonicalWorld.HeroFile
+	choice := &pb.PocHeroFileChoice{Profile: file.Default.Profile, Strengths: file.Default.Strengths, Episodes: file.Default.Episodes, Portrait: file.Default.Portrait}
+	c := &connection{out: make(chan *pb.ServerMessage, 64), stop: make(chan struct{})}
+	r.command(input{client: c, msg: &pb.ClientMessage{Msg: &pb.ClientMessage_NewGame{NewGame: &pb.PocNewGameRequest{Epoch: r.state.Epoch, Scenario: "builder:" + def.ID, Seed: int64(def.Seed), RequestId: "builder-jobs", HeroFile: choice}}}})
+	if r.currentLevel() != def.ID {
+		t.Fatal("did not enter the frozen level")
+	}
+	nav, err := r.world.LevelBuilder.NavigationState(*r.world.BuilderLayout, r.builderClosed())
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobs := 0
+	for _, u := range r.world.BuilderLayout.Uses {
+		if u.Role != "inspect" {
+			continue
+		}
+		jobs++
+		for _, locale := range []string{"ru", "en"} {
+			if text := r.localText(locale, u.NameKey, u.NameKey); text == u.NameKey || text == "" {
+				t.Fatalf("job %s has no text in %s (%s)", u.ID, locale, u.NameKey)
+			}
+		}
+		at, ok := nav.NavAt(u.Approach)
+		if !ok {
+			t.Fatalf("job %s: no navigation cell at its approach %+v", u.ID, u.Approach)
+		}
+		parkActor(r, playerActorID, def.ID, behavior.Cell{X: at.X + 6, Y: at.Y}) // six cells away
+		r.syncLifeHero()
+		if err = r.builderCommand(&pb.PocLifeCommand{Action: "builder_use", Destination: u.ID}); err == nil {
+			t.Fatalf("job %s was done from six cells away", u.ID)
+		}
+		parkActor(r, playerActorID, def.ID, behavior.Cell(at))
+		r.syncLifeHero()
+		if err = r.builderCommand(&pb.PocLifeCommand{Action: "builder_use", Destination: u.ID}); err != nil {
+			t.Fatalf("job %s: %v", u.ID, err)
+		}
+		if !r.state.BuilderRun.Items["work."+u.ID] {
+			t.Fatalf("job %s was not kept by the run", u.ID)
+		}
+	}
+	if jobs < 3 {
+		t.Fatalf("the bay has %d jobs, it has three (the 24 V junction, the drive valves, the lamp)", jobs)
+	}
+}

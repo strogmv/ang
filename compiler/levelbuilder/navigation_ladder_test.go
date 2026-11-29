@@ -85,3 +85,70 @@ func TestLadderLinkIsAConnectorOfTheSdkShape(t *testing.T) {
 		}
 	}
 }
+
+// A ladder opens exactly one face of the upper floor: the gate cell's, toward the climber. Without the ladder that face is an unguarded
+// edge like its neighbours; the neighbours stay unguarded edges with it (deliberate defects: a second gate nobody climbs through, a
+// ladder whose gate stands on another cell).
+func TestLadderOpensOneFaceOfTheUpperFloorEdge(t *testing.T) {
+	c, l := ladderNavFixture(t)
+	east := func(l BuilderLayout) map[int]bool { // the faces of the upper floor's east edge (x = 5000), by the cell's y centre
+		edges, err := c.boundaryEdges(l)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[int]bool{}
+		for _, e := range edges {
+			if e.Surface == "upper" && e.Normal.X == 500 && e.At.X == 5000 {
+				out[e.At.Y] = true
+			}
+		}
+		return out
+	}
+	with := east(l)
+	bare := l
+	bare.Vertical = nil
+	without := east(bare)
+	if len(without) != 10 || with[2250] || len(with) != 9 {
+		t.Fatalf("the ladder's gate cell is the only open face: with %v, without %v", with, without)
+	}
+	// the gate stands on another cell: the face it opened is guarded by nothing, the new one is open
+	moved := l
+	moved.Models = append([]BuilderModel(nil), l.Models...)
+	moved.Models[0].At.Y += 500
+	moved.Vertical = []BuilderVertical{l.Vertical[0]}
+	moved.Vertical[0].Nodes = []BuilderPoint{{5750, 2750, 0}, {4250, 2750, 3000}}
+	if got := east(moved); got[2750] || !got[2250] || len(got) != 9 {
+		t.Fatalf("a ladder opens its own gate cell only: %v", got)
+	}
+}
+
+// A cage is wider than a cell: with one, the cells beside the climbing cell are shut as well; a plain ladder leaves them open.
+func TestCagedLadderShutsTheCellsBesideTheClimbingCell(t *testing.T) {
+	c, l := ladderNavFixture(t)
+	l.Walk = []BuilderWalkCell{{At: BuilderPoint{5250, 1750, 0}}, {At: BuilderPoint{5250, 2250, 0}}, {At: BuilderPoint{5250, 2750, 0}}, {At: BuilderPoint{5750, 1750, 0}}, {At: BuilderPoint{5750, 2250, 0}}, {At: BuilderPoint{5750, 2750, 0}}}
+	glyphs := func(c BuilderCatalog) [6]byte {
+		n, err := c.Navigation(l)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out [6]byte // the climbing column (x 5250) and the landing column (x 5750), each beside / on / beside the line
+		for i, x := range []int{5250, 5750} {
+			for j, y := range []int{1750, 2250, 2750} {
+				at, _ := n.NavAt(BuilderPoint{x, y, 0})
+				out[i*3+j] = n.Terrain[at.Y][at.X]
+			}
+		}
+		return out
+	}
+	if got := glyphs(c); got != [6]byte{'.', '#', '.', '.', '.', '.'} {
+		t.Fatalf("a plain ladder shuts its climbing cell only: %q", got)
+	}
+	caged := c
+	caged.Pieces = &PieceCatalog{Grid: c.Pieces.Grid, Kinds: append([]PieceKind(nil), c.Pieces.Kinds...), AccessRules: c.Pieces.AccessRules}
+	access := *caged.Pieces.Kinds[0].Access
+	access.Caged = true
+	caged.Pieces.Kinds[0].Access = &access
+	if got := glyphs(caged); got != [6]byte{'#', '#', '#', '#', '.', '#'} {
+		t.Fatalf("a caged ladder shuts the cells beside it too: %q", got)
+	}
+}
