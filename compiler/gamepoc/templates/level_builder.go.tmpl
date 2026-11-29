@@ -86,8 +86,20 @@ func (s builderRunState) clone() builderRunState {
 	return builderRunState{Open: maps.Clone(s.Open), Deck: maps.Clone(s.Deck), Items: maps.Clone(s.Items)}
 }
 
+// builderOpen: a builder level opens for the developer and, as the level of the authored test start (world.start.test_level), in an
+// ordinary game — frozen only (builderWorld): the layout is the authored one and nobody changes it by options or seed.
+func (r *Runtime) builderOpen(id string) bool {
+	if r.allowDeveloper {
+		return true
+	}
+	if s := r.canonicalWorld.Start; s != nil && s.Mode == "test_bridge" && s.TestLevel == id {
+		return true
+	}
+	return r.world.BuilderTestLevel != "" && r.world.BuilderTestLevel == id
+}
+
 func (r *Runtime) builderWorld(id string, seed uint64, rawOptions string) (worldData, error) {
-	if !r.allowDeveloper || r.canonicalWorld.LevelBuilder == nil {
+	if !r.builderOpen(id) || r.canonicalWorld.LevelBuilder == nil {
 		return worldData{}, errors.New("builder levels require developer mode")
 	}
 	if len(rawOptions) > 256<<10 {
@@ -105,6 +117,20 @@ func (r *Runtime) builderWorld(id string, seed uint64, rawOptions string) (world
 	if err != nil {
 		return worldData{}, err
 	}
+	if !r.allowDeveloper {
+		// an ordinary game opens the authored layout of its test level and nothing else
+		if rawOptions != "" {
+			return worldData{}, errors.New("builder options require developer mode")
+		}
+		layout, ok, err := catalog.FrozenLayout(id)
+		if err != nil {
+			return worldData{}, err
+		}
+		if !ok {
+			return worldData{}, errors.New("an ordinary game opens only a frozen builder level")
+		}
+		return r.builderWorldFromLayout(catalog, layout)
+	}
 	if len(options.Constants) > 0 {
 		catalog, err = catalog.ApplyDraft(options.Constants, id)
 		if err != nil {
@@ -119,14 +145,17 @@ func (r *Runtime) builderWorld(id string, seed uint64, rawOptions string) (world
 }
 
 func (r *Runtime) builderWorldFromLayout(catalog behavior.BuilderCatalog, layout behavior.BuilderLayout) (worldData, error) {
-	if !r.allowDeveloper {
+	if !r.builderOpen(layout.Level) {
 		return worldData{}, errors.New("builder levels require developer mode")
 	}
-	if err := catalog.Check(layout); err != nil {
-		return worldData{}, err
-	}
-	if r.canonicalWorld.PaintedPieces == nil || len(r.canonicalWorld.PaintedPieces.Levels) == 0 {
-		return worldData{}, errors.New("builder requires pilot base")
+	// the level's own authored layout was checked whole when the world was generated (every generate checks every frozen level):
+	// opening it again only compares it; a layout assembled for the developer is checked here
+	frozen, hasFrozen, err := catalog.FrozenLayout(layout.Level)
+	isFrozen := hasFrozen && err == nil && behavior.BuilderHash(frozen) == behavior.BuilderHash(layout)
+	if !isFrozen {
+		if err := catalog.Check(layout); err != nil {
+			return worldData{}, err
+		}
 	}
 	base := r.canonicalWorld.PaintedPieces.Levels[0]
 	w, err := r.pieceWorld(base.ID, base.Seed)
@@ -136,6 +165,10 @@ func (r *Runtime) builderWorldFromLayout(catalog behavior.BuilderCatalog, layout
 	w.PieceLayout = nil
 	w.PieceLayoutJSON = ""
 	w.PieceTestLevel = ""
+	w.BuilderTestLevel = ""
+	if st := r.canonicalWorld.Start; st != nil && st.Mode == "test_bridge" && st.TestLevel == layout.Level {
+		w.BuilderTestLevel = layout.Level
+	}
 	w.BuilderLayout = &layout
 	w.LevelBuilder = &catalog
 	w.Decks = maps.Clone(w.Decks)
@@ -166,7 +199,33 @@ func (r *Runtime) builderWorldFromLayout(catalog behavior.BuilderCatalog, layout
 	person := *r.canonicalWorld.Life.Person(playerActorID)
 	person.Steps = []behavior.LifeStep{ {Level: layout.Level, At: behavior.Cell(at), Activity: "rest"} }
 	person.Relations = nil
+	pieceActors := w.Life.Actors
 	w.Life.Actors = []behavior.LifePerson{person}
+	// the level's guards (the same Life actors the test bridge's posts use) are seated on their posts of this layout: the actor of
+	// the bridge, its step moved to this level's cell; nothing else about the actor changes
+	d, _ := catalog.Level(layout.Level)
+	for _, guard := range d.Guards {
+		var seated *behavior.LifePerson
+		for i := range pieceActors {
+			if pieceActors[i].ID == guard.Actor {
+				seated = &pieceActors[i]
+			}
+		}
+		if seated == nil || len(seated.Steps) == 0 {
+			return w, fmt.Errorf("builder guard %s is no authored actor of the test world", guard.Actor)
+		}
+		post, found := nav.NavAt(guard.At)
+		if !found {
+			return w, fmt.Errorf("builder guard %s: the post is outside the floor", guard.Actor)
+		}
+		robot := *seated
+		robot.Relations = nil
+		step := robot.Steps[0]
+		step.Level = layout.Level
+		step.At = behavior.Cell(post)
+		robot.Steps = []behavior.LifeStep{step}
+		w.Life.Actors = append(w.Life.Actors, robot)
+	}
 	w.Life.Edges = nil
 	w.Inventory.Levels = maps.Clone(w.Inventory.Levels)
 	w.Inventory.Levels[layout.Level] = inv.Cell{X: nav.NavWidth, Y: nav.NavDepth}
@@ -175,7 +234,12 @@ func (r *Runtime) builderWorldFromLayout(catalog behavior.BuilderCatalog, layout
 	if err = w.Life.Validate(); err != nil {
 		return w, err
 	}
-	snapshot, err := catalog.SaveLayout(layout)
+	var snapshot behavior.BuilderSave
+	if isFrozen {
+		snapshot, err = catalog.FrozenSave(layout) // a reference and the hash: no copy of the layout or the catalog in a save
+	} else {
+		snapshot, err = catalog.SaveLayout(layout)
+	}
 	if err != nil {
 		return w, err
 	}
@@ -217,7 +281,7 @@ func builderInstallNavigation(w *worldData, closed map[string]bool) (behavior.Bu
 	}
 	w.Decks[layout.Level] = &volume
 	w.Life.Decks = w.Decks
-	w.Life.Locations[layout.Level] = behavior.LifeLocation{Name: layout.Level, Terrain: nav.Terrain, CellMM: 500, InitialLayoutKnown: true, Links: volume.Links}
+	w.Life.Locations[layout.Level] = behavior.LifeLocation{Name: builderLevelName(w.LevelBuilder, layout.Level), Terrain: nav.Terrain, CellMM: 500, InitialLayoutKnown: true, SparseKnown: true, Links: volume.Links}
 	w.Terrain = nav.Terrain
 	w.BuilderNavigationJSON = string(raw)
 	navSum := sha256.Sum256(raw)
@@ -261,7 +325,7 @@ func (r *Runtime) appendBuilder(msg *pb.PocGameState) {
 // the ordinary Life kernel on the level's navigation.
 func (r *Runtime) builderCommand(q *pb.PocLifeCommand) error {
 	l := r.world.BuilderLayout
-	if !r.allowDeveloper || l == nil || l.Level != r.currentLevel() {
+	if l == nil || !r.builderOpen(l.Level) || l.Level != r.currentLevel() {
 		return errors.New("builder levels require developer mode")
 	}
 	hero := r.state.Life.Actor(playerActorID)
@@ -387,10 +451,25 @@ func builderHeight(nav behavior.BuilderNavigation, c behavior.Cell) (int, bool) 
 }
 
 func (r *Runtime) validateBuilderSave(s state) error {
-	if !r.allowDeveloper || s.Builder == nil || !strings.HasPrefix(s.SDKLayout, "builder:") {
+	if s.Builder == nil || !strings.HasPrefix(s.SDKLayout, "builder:") || !r.builderOpen(strings.TrimPrefix(s.SDKLayout, "builder:")) {
 		return errors.New("invalid builder save mode")
 	}
-	c, l, err := s.Builder.Restore()
+	var c behavior.BuilderCatalog
+	var l behavior.BuilderLayout
+	var err error
+	if s.Builder.Schema == "builder.save.v3" {
+		// the catalog is the saved world's own (the one this save was restored into; a disk-validation runtime holds nothing else)
+		if r.world.LevelBuilder == nil {
+			return errors.New("builder save: no catalog")
+		}
+		c = *r.world.LevelBuilder
+		l, err = s.Builder.RestoreFrozen(c)
+	} else {
+		if !r.allowDeveloper {
+			return errors.New("builder save of a layout copy requires developer mode")
+		}
+		c, l, err = s.Builder.Restore()
+	}
 	if err != nil {
 		return err
 	}
@@ -412,4 +491,14 @@ func (r *Runtime) validateBuilderSave(s state) error {
 		}
 	}
 	return nil
+}
+
+// builderLevelName is what the level is called: its text key (CUE name_key) or, for a generated level that has none, its id.
+func builderLevelName(c *behavior.BuilderCatalog, id string) string {
+	if c != nil {
+		if d, ok := c.Level(id); ok && d.NameKey != "" {
+			return d.NameKey
+		}
+	}
+	return id
 }

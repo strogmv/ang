@@ -237,7 +237,16 @@ func validateLoadingScreen(project string, c Compiled) error {
 		}
 	}
 	if _, ok := life.Locations[l.Start.Level]; !ok {
-		return fail("start.level: %q is no Life location", l.Start.Level)
+		// the test start may be a frozen level of the level builder (world.start.test_kind "builder"): it lives only in its own derived
+		// world, so it is no Life location of the canonical one; the personal file's new game goes straight onto it (no road screen)
+		builder := false
+		if c.Start != nil && c.Start.Mode == "test_bridge" && c.Start.TestKind == "builder" && c.Start.TestLevel == l.Start.Level && c.LevelBuilder != nil {
+			d, found := c.LevelBuilder.Level(l.Start.Level)
+			builder = found && d.Frozen != nil
+		}
+		if !builder {
+			return fail("start.level: %q is no Life location", l.Start.Level)
+		}
 	}
 	nodes := map[string]RegionNode{}
 	for _, n := range c.Region.Nodes {

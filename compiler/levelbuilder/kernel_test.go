@@ -189,6 +189,60 @@ func TestBuilderFrozenLayoutIsKeptAndChecked(t *testing.T) {
 	}
 }
 
+// A frozen level saves only its own reference (level, seed, catalog version, layout hash): the save keeps no copy, it opens again from
+// the running catalog, and a changed layout, a changed catalog version, a copy inside the save or another level's layout are refused.
+func TestBuilderFrozenSaveIsAReferenceAndRefusesAChangedWorld(t *testing.T) {
+	c := builderFixture()
+	chosen, err := c.Assemble("test.loop", 5, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(chosen)
+	var frozen BuilderLayout
+	_ = json.Unmarshal(raw, &frozen)
+	c.Levels[0].Frozen = &frozen
+	if _, err = c.FrozenSave(chosen); err != nil {
+		t.Fatal(err)
+	}
+	save, _ := c.FrozenSave(frozen)
+	if len(save.LayoutGzip) != 0 || len(save.CatalogGzip) != 0 || save.Schema != "builder.save.v3" {
+		t.Fatalf("a frozen save keeps no copy: %+v", save)
+	}
+	got, err := save.RestoreFrozen(c)
+	if err != nil || BuilderHash(got) != BuilderHash(frozen) {
+		t.Fatalf("the frozen save does not open again: %v", err)
+	}
+	other := c
+	other.Version = c.Version + "x"
+	if _, err = save.RestoreFrozen(other); err == nil {
+		t.Fatal("a save made in another catalog version was accepted")
+	}
+	copied := save
+	copied.LayoutGzip = []byte{1}
+	if _, err = copied.RestoreFrozen(c); err == nil {
+		t.Fatal("a frozen save with a copy inside was accepted")
+	}
+	wrong := save
+	wrong.LayoutSHA = "00"
+	if _, err = wrong.RestoreFrozen(c); err == nil {
+		t.Fatal("a save of another layout hash was accepted")
+	}
+	// the catalog moved on: the layout is stale until it is frozen again, for a new game as well as for a save
+	stale := c
+	stale.Version = c.Version + "y"
+	if _, _, err = stale.FrozenLayout("test.loop"); err == nil {
+		t.Fatal("a stale frozen layout was accepted")
+	}
+	if _, err = stale.Assemble("test.loop", 5, nil); err == nil {
+		t.Fatal("a stale frozen layout was assembled")
+	}
+	// a level that is not frozen has no frozen save
+	c.Levels[0].Frozen = nil
+	if _, err = c.FrozenSave(chosen); err == nil {
+		t.Fatal("a level that is not frozen got a frozen save")
+	}
+}
+
 // A gate whose only control stands behind the gate itself is refused (control-before-gate); the same control on the
 // near side is accepted.
 func TestBuilderRefusesControlBehindItsOwnGate(t *testing.T) {

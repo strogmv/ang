@@ -220,6 +220,15 @@ func TestPaintedPiecesStartModeOpensTestLevelInPublicGame(t *testing.T) {
 	if start == nil || (start.Mode != "story" && start.Mode != "test_bridge") {
 		t.Fatalf("world.start must carry a known mode: %+v", start)
 	}
+	if start.Mode == "test_bridge" {
+		// this test is about the painted-pieces start: whichever level the switch names today, the pieces level is the test level here
+		// (the builder's frozen start has its own test, level_builder_test.go)
+		pieces := *start
+		pieces.TestLevel = r.world.PaintedPieces.Levels[0].ID
+		pieces.TestKind = "pieces"
+		r.canonicalWorld.Start = &pieces
+		start = r.canonicalWorld.Start
+	}
 	c := &connection{out: make(chan *pb.ServerMessage, 32), stop: make(chan struct{})}
 	if start.Mode == "story" {
 		def := r.world.PaintedPieces.Levels[0]

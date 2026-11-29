@@ -106,7 +106,15 @@ func (c *BuilderCatalog) CompileAssets(root string, pieces *PieceCatalog) error 
 	}
 	base := strings.Split(c.Version, "@")[0]
 	c.Version = base
-	raw, err := json.Marshal(c)
+	// the version names what the layouts are checked against: the frozen layouts are checked against it, and the guards' posts and the level's name do not change a layout, so none of them is part of it
+	plain := *c
+	plain.Levels = append([]BuilderLevel(nil), c.Levels...)
+	for i := range plain.Levels {
+		plain.Levels[i].Frozen = nil
+		plain.Levels[i].Guards = nil
+		plain.Levels[i].NameKey = ""
+	}
+	raw, err := json.Marshal(plain)
 	if err != nil {
 		return err
 	}

@@ -254,6 +254,18 @@ type BuilderLevel struct {
 	Limits   BuilderLimits      `json:"limits"`
 	Pins     []BuilderPlacement `json:"pins"`
 	Frozen   *BuilderLayout     `json:"frozen,omitempty"`
+	// Guards stand at their posts (a Life actor of the world: the id of an authored person, re-seated on this level) when the level
+	// is the frozen test start: posts are known cells only of an authored (frozen) layout.
+	Guards []BuilderGuard `json:"guards,omitempty"`
+	// NameKey is the text key of the level's name (CUE {key, context, ru, en}, content/world/pieces_localization.cue): the HUD and the
+	// journey show it; without one the level shows its id (a developer's generated level).
+	NameKey string `json:"name_key,omitempty"`
+}
+
+// BuilderGuard is one post: the actor and the point (millimetres, the floor's height as z) where it stands.
+type BuilderGuard struct {
+	Actor string       `json:"actor"`
+	At    BuilderPoint `json:"at"`
 }
 type BuilderCatalog struct {
 	Version      string            `json:"version"`
@@ -392,6 +404,48 @@ func (c BuilderCatalog) SaveLayout(l BuilderLayout) (BuilderSave, error) {
 	}
 	return BuilderSave{Schema: "builder.save.v2", Level: l.Level, Seed: l.Seed, Version: c.Version, LayoutGzip: layout, LayoutSHA: layoutSum, CatalogGzip: catalog, CatalogSHA: catalogSum}, nil
 }
+
+// FrozenSave is the save of a frozen (authored) layout: it names the level, the catalog version and the layout's hash and keeps no
+// copy of either. The layout and the catalog come from the world the server runs; the hash and the version tell the save that the
+// world is still the one it was made in. The layout's full check is the generator's (every generate checks every frozen level).
+func (c BuilderCatalog) FrozenSave(l BuilderLayout) (BuilderSave, error) {
+	d, ok := c.Level(l.Level)
+	if !ok || d.Frozen == nil || BuilderHash(*d.Frozen) != BuilderHash(l) {
+		return BuilderSave{}, errors.New("builder: only the level's own frozen layout has a frozen save")
+	}
+	return BuilderSave{Schema: "builder.save.v3", Level: l.Level, Seed: l.Seed, Version: c.Version, LayoutSHA: BuilderHash(l)}, nil
+}
+
+// RestoreFrozen returns the frozen layout a v3 save names, from the running catalog; it is an error when the catalog or the layout is
+// not the one the save was made with.
+func (s BuilderSave) RestoreFrozen(c BuilderCatalog) (BuilderLayout, error) {
+	if s.Schema != "builder.save.v3" || len(s.LayoutGzip) != 0 || len(s.CatalogGzip) != 0 {
+		return BuilderLayout{}, errors.New("builder save: schema")
+	}
+	l, ok, err := c.FrozenLayout(s.Level)
+	if err != nil {
+		return l, err
+	}
+	if !ok || s.Version != c.Version || s.Seed != l.Seed || s.LayoutSHA != BuilderHash(l) {
+		return l, errors.New("builder save: the frozen layout or the catalog is not the one the save was made in")
+	}
+	return l, nil
+}
+
+// FrozenLayout is the authored layout of a level (CUE `frozen:`), without the full check (the generator's job): its catalog version
+// must be the running one, so a catalog change makes the layout stale until it is frozen again.
+func (c BuilderCatalog) FrozenLayout(id string) (BuilderLayout, bool, error) {
+	d, ok := c.Level(id)
+	if !ok || d.Frozen == nil {
+		return BuilderLayout{}, false, nil
+	}
+	out := *d.Frozen
+	if out.CatalogVersion != c.Version {
+		return out, true, fmt.Errorf("builder: the frozen layout of %s is from catalog %s, the catalog is %s: freeze it again (level.sh freeze)", id, out.CatalogVersion, c.Version)
+	}
+	return out, true, nil
+}
+
 func (s BuilderSave) Restore() (BuilderCatalog, BuilderLayout, error) {
 	var c BuilderCatalog
 	var l BuilderLayout
@@ -609,7 +663,10 @@ func (c BuilderCatalog) Assemble(id string, seed uint64, pins []BuilderPlacement
 		return BuilderLayout{}, err
 	}
 	if d.Frozen != nil {
-		out := *d.Frozen
+		out, _, err := c.FrozenLayout(id)
+		if err != nil {
+			return out, err
+		}
 		if err := c.Check(out); err != nil {
 			return out, err
 		}

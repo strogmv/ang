@@ -267,6 +267,8 @@ type StoryStart struct {
 	// how a new game begins: "story" (the file, the lineup) or "test_bridge" (straight onto TestLevel, start_mode.cue)
 	Mode      string `json:"mode"`
 	TestLevel string `json:"test_level"`
+	// the kind of that level: "pieces" (a painted-pieces level) or "builder" (a frozen level of the level builder)
+	TestKind string `json:"test_kind"`
 }
 
 type StoryPromotion struct {
@@ -1646,7 +1648,22 @@ func checkMemory(c *Compiled) error {
 			if c.PaintedPieces != nil {
 				_, found = c.PaintedPieces.Level(start.TestLevel)
 			}
-			if _, ok := life.Locations[start.TestLevel]; !found || !ok {
+			// the test level is a painted-pieces level of the Life world, or a frozen (authored) level of the level builder,
+			// which exists only in its own derived world and so is no Life location of the canonical one
+			if !found {
+				if c.LevelBuilder != nil {
+					if d, ok := c.LevelBuilder.Level(start.TestLevel); ok && d.Frozen != nil {
+						break
+					}
+				}
+				detail := "no level builder catalog"
+				if c.LevelBuilder != nil {
+					d, ok := c.LevelBuilder.Level(start.TestLevel)
+					detail = fmt.Sprintf("the builder has %d levels, the level is there: %v, it is frozen: %v", len(c.LevelBuilder.Levels), ok, d.Frozen != nil)
+				}
+				return fmt.Errorf("world.start: test_level %q is no painted-pieces level or frozen builder level (%s)", start.TestLevel, detail)
+			}
+			if _, ok := life.Locations[start.TestLevel]; !ok {
 				return fmt.Errorf("world.start: test_level %q is no painted-pieces level of the Life world", start.TestLevel)
 			}
 		default:

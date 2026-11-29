@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"angelsdemons/server/internal/behavior"
 	pb "angelsdemons/server/internal/transport/grpc/pb/game/v1"
@@ -623,5 +624,160 @@ func TestLevelBuilderVendingMachinesByCrowdRule(t *testing.T) {
 			}
 			t.Log(failure.Error())
 		})
+	}
+}
+
+// Every frozen (authored) level passes the builder's whole check against the running catalog: the full check of a frozen layout is
+// done here, at every generate; the game opens it again without it (builderWorldFromLayout).
+func TestLevelBuilderFrozenLevelsPassTheFullCheck(t *testing.T) {
+	c := builderTestCatalog(t)
+	frozen := 0
+	for _, d := range c.Levels {
+		if d.Frozen == nil {
+			continue
+		}
+		frozen++
+		l, err := c.Assemble(d.ID, d.Seed, nil)
+		if err != nil {
+			t.Fatalf("frozen level %s: %v", d.ID, err)
+		}
+		if l.Level != d.ID || l.Seed != d.Seed || behavior.BuilderHash(l) != behavior.BuilderHash(*d.Frozen) {
+			t.Fatalf("frozen level %s is not its own authored layout", d.ID)
+		}
+		for _, g := range d.Guards {
+			found := false
+			for _, w := range d.Frozen.Walk {
+				if w.At.X/500 == g.At.X/500 && w.At.Y/500 == g.At.Y/500 && w.At.Z == g.At.Z {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatalf("guard %s of %s stands off the walkable floor at %+v", g.Actor, d.ID, g.At)
+			}
+		}
+	}
+	if frozen == 0 {
+		t.Fatal("the world has no frozen builder level (the test start needs one)")
+	}
+}
+
+// The test start with a frozen builder level opens in a PUBLIC game: the authored layout only (no seed, no options, no other builder
+// level), the guards seated on their posts, the hero at the entry; its save is a reference and a hash, it loads again, and a save of
+// a changed layout, a changed catalog or a layout copy is refused.
+func TestLevelBuilderFrozenTestStartOpensInPublicGame(t *testing.T) {
+	r, err := New(t.TempDir(), "builder-frozen-start")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.allowDeveloper {
+		t.Fatal("this test is about a public game")
+	}
+	catalog := builderTestCatalog(t)
+	var def behavior.BuilderLevel
+	for _, d := range catalog.Levels {
+		if d.Frozen != nil && def.ID == "" {
+			def = d
+		}
+	}
+	if def.ID == "" {
+		t.Fatal("no frozen builder level")
+	}
+	start := *r.canonicalWorld.Start
+	start.Mode, start.TestLevel, start.TestKind = "test_bridge", def.ID, "builder"
+	r.canonicalWorld.Start = &start
+	if _, _, err = r.newGameWorld("builder:" + builderTestLevel); err == nil {
+		t.Fatal("a public game opened a builder level that is not the test start's")
+	}
+	if _, err = r.builderWorld(def.ID, def.Seed, "{}"); err == nil {
+		t.Fatal("a public game took builder options")
+	}
+	file := r.canonicalWorld.HeroFile
+	if file == nil {
+		t.Fatal("the personal file is part of the test start")
+	}
+	choice := &pb.PocHeroFileChoice{Profile: file.Default.Profile, Strengths: file.Default.Strengths, Episodes: file.Default.Episodes, Portrait: file.Default.Portrait}
+	c := &connection{out: make(chan *pb.ServerMessage, 64), stop: make(chan struct{})}
+	began := time.Now()
+	r.command(input{client: c, msg: &pb.ClientMessage{Msg: &pb.ClientMessage_NewGame{NewGame: &pb.PocNewGameRequest{Epoch: r.state.Epoch, Scenario: "builder:" + def.ID, Seed: int64(def.Seed), RequestId: "builder-frozen-start", HeroFile: choice}}}})
+	t.Logf("a public new game on %s took %s", def.ID, time.Since(began))
+	if !r.state.Active || !r.state.Life.Enabled || r.currentLevel() != def.ID || r.state.SDKLayout != "builder:"+def.ID || r.world.BuilderLayout == nil {
+		for len(c.out) > 0 {
+			t.Log(<-c.out)
+		}
+		t.Fatal("a public new game did not start on the frozen builder level")
+	}
+	if behavior.BuilderHash(*r.world.BuilderLayout) != behavior.BuilderHash(*def.Frozen) {
+		t.Fatal("the level is not its authored layout")
+	}
+	if r.state.Builder == nil || r.state.Builder.Schema != "builder.save.v3" || len(r.state.Builder.LayoutGzip) != 0 || len(r.state.Builder.CatalogGzip) != 0 {
+		t.Fatalf("the save of a frozen level must be a reference: %+v", r.state.Builder)
+	}
+	// the level is called by a text key of the CUE localization, never by its id
+	if def.NameKey == "" || r.world.Life.Locations[def.ID].Name != def.NameKey {
+		t.Fatalf("the test level has no name key: %q / %q", def.NameKey, r.world.Life.Locations[def.ID].Name)
+	}
+	for locale, want := range map[string]string{"ru": "Перегрузочные залы", "en": "Transfer halls"} {
+		if got := r.regionLevelName(locale, def.ID); got != want {
+			t.Fatalf("the level's name in %s is %q, wanted %q", locale, got, want)
+		}
+	}
+	if r.world.HeroFile == nil || r.state.HeroFile == nil || r.state.HeroFile.Legacy || r.state.HeroFile.Choice.Profile != choice.Profile {
+		t.Fatal("the test start keeps the hero's personal file")
+	}
+	if len(r.state.Life.Actors) != 1+len(def.Guards) {
+		t.Fatalf("the level has the hero and %d guards, the world has %d people", len(def.Guards), len(r.state.Life.Actors))
+	}
+	nav, err := r.world.LevelBuilder.Navigation(*r.world.BuilderLayout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range def.Guards {
+		post, ok := nav.NavAt(g.At)
+		person := r.state.Life.Actor(g.Actor)
+		if !ok || person == nil || person.Level != def.ID || person.Position != behavior.Cell(post) {
+			t.Fatalf("guard %s is not on its post %+v: %+v", g.Actor, g.At, person)
+		}
+	}
+	// the save: small, a reference, loads again in a public game; every other shape is refused
+	raw, _ := json.Marshal(r.snapshotState())
+	// the ordinary game's cap (world.max_save_bytes) with a margin: the layout is a reference and the hash, and the level's known
+	// layout keeps its floors only (LifeLocation.SparseKnown); what remains is the world's own state, as in any public game
+	if limit := r.world.Config.MaxSaveBytes; int64(len(raw)) > limit*3/4 {
+		t.Fatalf("a save of the frozen level is %d bytes of the ordinary game's %d: it must stay under three quarters", len(raw), limit)
+	}
+	if err = r.writeSave("slot1", r.snapshotState()); err != nil {
+		t.Fatal(err)
+	}
+	loaded, _, err := r.readSave("slot1")
+	if err != nil {
+		t.Fatal("a public save of the frozen level did not load", err)
+	}
+	began = time.Now()
+	saved, err := r.savedWorldRuntimeForState(loaded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = saved.validateSDKSave(loaded); err != nil {
+		t.Fatal("a public save of the frozen level did not validate", err)
+	}
+	t.Logf("the public save of %s opened and validated in %s (%d bytes)", def.ID, time.Since(began), len(raw))
+	bad := loaded
+	bad.Builder = &behavior.BuilderSave{Schema: loaded.Builder.Schema, Level: loaded.Builder.Level, Seed: loaded.Builder.Seed, Version: loaded.Builder.Version, LayoutSHA: "00"}
+	if _, err = r.savedWorldForState(bad); err == nil {
+		t.Fatal("a save of another layout hash was accepted")
+	}
+	bad.Builder = &behavior.BuilderSave{Schema: loaded.Builder.Schema, Level: loaded.Builder.Level, Seed: loaded.Builder.Seed, Version: loaded.Builder.Version + "x", LayoutSHA: loaded.Builder.LayoutSHA}
+	if _, err = r.savedWorldForState(bad); err == nil {
+		t.Fatal("a save of another catalog version was accepted")
+	}
+	bad.Builder = &behavior.BuilderSave{Schema: "builder.save.v2", Level: loaded.Builder.Level, Seed: loaded.Builder.Seed, Version: loaded.Builder.Version, LayoutGzip: []byte{1}, LayoutSHA: loaded.Builder.LayoutSHA}
+	if _, err = r.savedWorldForState(bad); err == nil {
+		t.Fatal("a public game took a layout copy inside a save")
+	}
+	if builderTestLevel != def.ID {
+		bad.SDKLayout = "builder:" + builderTestLevel
+		if _, err = r.savedWorldForState(bad); err == nil {
+			t.Fatal("a public game loaded a builder level that is not the test start's")
+		}
 	}
 }

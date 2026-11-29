@@ -77,6 +77,11 @@ func (r *Runtime) seedLifeKnownLayouts() {
 		width := len(l.Terrain[0])
 		for y, row := range l.Terrain {
 			for x := range len(row) {
+				// a generated level's navigation plane is mostly void (the bands of its floors): the known layout keeps the floors only,
+				// or a save of a 72x50 m level would not fit the cap of the ordinary game
+				if l.SparseKnown && row[x] == ' ' {
+					continue
+				}
 				known[y*width+x] = seenCell{Glyph: string(row[x]), Tick: r.state.Tick}
 			}
 		}

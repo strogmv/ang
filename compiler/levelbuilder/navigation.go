@@ -41,7 +41,24 @@ type BuilderNavNode struct {
 type BuilderNavConnector struct {
 	ID    string           `json:"id"`
 	Nodes []BuilderNavNode `json:"nodes"`
+	// A ladder (Kind "ladder") is a one-lane way for one body with its hands on the rungs: the same fields as the SDK's ladder
+	// connector (locationsdk.NavConnector), so the server body and the client read it as they read the SDK's.
+	Kind         string `json:"kind,omitempty"`
+	BottomMM     int    `json:"bottom_mm,omitempty"`
+	TopMM        int    `json:"top_mm,omitempty"`
+	Direction    string `json:"direction,omitempty"`
+	RungOffsetMM int    `json:"rung_offset_mm,omitempty"`
+	RungAxisMM   int    `json:"rung_axis_mm,omitempty"`
+	EntryRunMM   int    `json:"entry_run_mm,omitempty"`
 }
+
+// BuilderLadderEntryRunMM is the plan distance over which the climber takes hold of the rungs (a hand's breadth); the same number as
+// locationsdk.LadderEntryRunMM (a test of ANG holds the two equal: this file is shipped into the server's own package).
+const BuilderLadderEntryRunMM = 60
+
+// BuilderLadderStepAcrossMM is the last rise the climber steps across the edge: the first node stands this far under the top (the SDK's StepAcrossMM).
+const BuilderLadderStepAcrossMM = 200
+
 type BuilderNavLink struct {
 	A PieceCell `json:"a"`
 	B PieceCell `json:"b"`
@@ -115,8 +132,19 @@ func (c BuilderCatalog) NavigationState(l BuilderLayout, closed map[string]bool)
 		n.Surfaces = append(n.Surfaces, s)
 	}
 	n.NavDepth = len(heights) * l.Depth
+	var blockedNav []PieceCell // surface cells a ladder stands in: the body does not walk into them
 	for _, v := range l.Vertical {
-		if v.Kind == "platform" || builderIsAccess(v.Kind) { // no connector of the server navigation yet: a ladder or a spiral is a quiet link of the builder graph
+		if v.Kind == "ladder" {
+			conn, links, blocked, err := c.ladderNavigation(l, v, &n)
+			if err != nil {
+				return n, err
+			}
+			n.Connectors = append(n.Connectors, conn)
+			n.Links = append(n.Links, links...)
+			blockedNav = append(blockedNav, blocked...)
+			continue
+		}
+		if v.Kind == "platform" || builderIsAccess(v.Kind) { // a spiral is still a quiet link of the builder graph
 			continue
 		}
 		if len(v.Nodes) < 3 {
@@ -189,11 +217,14 @@ func (c BuilderCatalog) NavigationState(l BuilderLayout, closed map[string]bool)
 	for _, v := range n.Connectors {
 		for _, p := range v.Nodes {
 			glyph := byte('.')
-			if !builderBodyFree(l, BuilderPoint{p.Plan.X*500 + 250, p.Plan.Y*500 + 250, p.Height}, c.BodyRadius, c.BodyHeight, closed) {
+			if v.Kind != "ladder" && !builderBodyFree(l, BuilderPoint{p.Plan.X*500 + 250, p.Plan.Y*500 + 250, p.Height}, c.BodyRadius, c.BodyHeight, closed) {
 				glyph = '#'
 			}
 			rows[p.Nav.Y][p.Nav.X] = glyph
 		}
+	}
+	for _, at := range blockedNav {
+		rows[at.Y][at.X] = '#'
 	}
 	for _, b := range l.Bodies {
 		if !b.Solid || b.State != "" && !closed[b.State] {
@@ -212,4 +243,55 @@ func (c BuilderCatalog) NavigationState(l BuilderLayout, closed map[string]bool)
 		n.Terrain = append(n.Terrain, string(r))
 	}
 	return n, nil
+}
+
+// ladderNavigation is the connector of a ladder link: the SDK's one-cell ladder in the builder's own rows. In the model's frame the
+// footprint cell is the gate cell on the upper floor (the wall plane is its far side); outward of the plane lie the cell of the
+// climbing line (the first node, its height a step under the top) and the landing cell on the foot floor; beyond the gate lies the
+// head cell. The body walks landing -> first node, rises on the line, steps across the gate node onto the head cell. The two cells a ladder
+// stands in are shut to walking (the gate cell on the upper floor, the climbing cell on the foot floor).
+func (c BuilderCatalog) ladderNavigation(l BuilderLayout, v BuilderVertical, n *BuilderNavigation) (BuilderNavConnector, []BuilderNavLink, []PieceCell, error) {
+	var conn BuilderNavConnector
+	k, m, err := c.accessLinkNorms(l.Models, v)
+	if err != nil {
+		return conn, nil, nil, accessFail(l, v, err, BuilderPoint{})
+	}
+	a := k.Access
+	foot, top := v.Nodes[0], v.Nodes[1]
+	lateral := a.Top[0]
+	plane := accessPoint(k, m, [2]int{lateral, 500}, 0)
+	gate := accessPoint(k, m, [2]int{lateral, 250}, 0)
+	outer := accessPoint(k, m, [2]int{lateral, 750}, 0)
+	dx, dy := (outer.X-gate.X)/500, (outer.Y-gate.Y)/500 // one cell outward of the wall plane, in plan cells
+	if gate.X%500 != 250 || gate.Y%500 != 250 || builderAbs(dx)+builderAbs(dy) != 1 || plane.X != gate.X+250*dx || plane.Y != gate.Y+250*dy {
+		return conn, nil, nil, builderFail(l, "access-cell", v.ID, "", gate, "the ladder's gate cell must be a whole cell of the grid with its wall plane on the cell's far side")
+	}
+	cellAt := func(steps int, z int) BuilderPoint { // the centre of the cell `steps` outward of the gate cell
+		return BuilderPoint{X: gate.X + steps*dx*500, Y: gate.Y + steps*dy*500, Z: z}
+	}
+	direction := map[[2]int]string{{-1, 0}: "east", {1, 0}: "west", {0, -1}: "south", {0, 1}: "north"}[[2]int{dx, dy}] // the way from the foot to the head is against the outward one
+	height := top.Z - foot.Z
+	base := n.NavDepth
+	n.NavDepth += 3 // the two nodes and a spare row, as a stair's
+	conn = BuilderNavConnector{ID: v.ID, Kind: "ladder", BottomMM: foot.Z, TopMM: top.Z, Direction: direction, RungOffsetMM: a.ClimbLine, RungAxisMM: a.RungAxis, EntryRunMM: BuilderLadderEntryRunMM}
+	climb := cellAt(1, top.Z-BuilderLadderStepAcrossMM)
+	gateNode := cellAt(0, top.Z)
+	conn.Nodes = []BuilderNavNode{
+		{Nav: PieceCell{X: climb.X / 500, Y: base}, Plan: PieceCell{X: climb.X / 500, Y: climb.Y / 500}, Height: climb.Z},
+		{Nav: PieceCell{X: gateNode.X / 500, Y: base + 1}, Plan: PieceCell{X: gateNode.X / 500, Y: gateNode.Y / 500}, Height: gateNode.Z},
+	}
+	if height <= 0 {
+		return conn, nil, nil, builderFail(l, "access-height", v.ID, "", foot, "a ladder climbs up from its foot")
+	}
+	landing := cellAt(2, foot.Z)
+	head := cellAt(-1, top.Z)
+	atLanding, ok1 := n.NavAt(landing)
+	atHead, ok2 := n.NavAt(head)
+	atClimbCell, ok3 := n.NavAt(cellAt(1, foot.Z))
+	atGateCell, ok4 := n.NavAt(cellAt(0, top.Z))
+	if !ok1 || !ok2 || !ok3 || !ok4 {
+		return conn, nil, nil, builderFail(l, "access-landing", v.ID, "", foot, "the ladder's landing, climbing cell, gate cell and head cell must lie on floors of its two heights")
+	}
+	links := []BuilderNavLink{{A: atLanding, B: conn.Nodes[0].Nav}, {A: conn.Nodes[1].Nav, B: atHead}}
+	return conn, links, []PieceCell{atClimbCell, atGateCell}, nil
 }
