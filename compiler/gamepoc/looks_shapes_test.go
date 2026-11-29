@@ -132,3 +132,56 @@ func TestLooksIdleCalmAccepted(t *testing.T) {
 		t.Fatalf("the calm idle is not projected: %s", raw)
 	}
 }
+
+// The attention stance (owner 29.11: a sentry with the arms straight down): a look may name it as its idle; an unknown stance is refused.
+func TestLooksIdleAttentionAccepted(t *testing.T) {
+	person := func(id string) bool { return id == "char.guard" }
+	root, a, turrets := lookFixture(t)
+	l := a.Looks["look.guard"]
+	idle := "attention"
+	l.Idle = &idle
+	a.Looks["look.guard"] = l
+	if err := checkLooks(root, a, person, turrets, nil); err != nil {
+		t.Fatal(err)
+	}
+	looks, _ := clientLooks(a, turrets)
+	raw, _ := json.Marshal(looks)
+	if !strings.Contains(string(raw), `"idle":"attention"`) {
+		t.Fatalf("the attention idle is not projected: %s", raw)
+	}
+	bad := "slouch"
+	l.Idle = &bad
+	a.Looks["look.guard"] = l
+	if err := checkLooks(root, a, person, turrets, nil); err == nil {
+		t.Fatal("an unknown stance was accepted")
+	}
+}
+
+// A machine (owner 29.11): no breathing; it must stand in the motionless stance, and the client is told.
+func TestLooksMachineNeedsAttentionAndIsProjected(t *testing.T) {
+	person := func(id string) bool { return id == "char.guard" }
+	root, a, turrets := lookFixture(t)
+	l := a.Looks["look.guard"]
+	l.Machine = true
+	a.Looks["look.guard"] = l
+	if err := checkLooks(root, a, person, turrets, nil); err == nil {
+		t.Fatal("a machine without a stance was accepted")
+	}
+	post := "post"
+	l.Idle = &post
+	a.Looks["look.guard"] = l
+	if err := checkLooks(root, a, person, turrets, nil); err == nil {
+		t.Fatal("a machine in the post stance (it breathes in its clip) was accepted")
+	}
+	att := "attention"
+	l.Idle = &att
+	a.Looks["look.guard"] = l
+	if err := checkLooks(root, a, person, turrets, nil); err != nil {
+		t.Fatal(err)
+	}
+	looks, _ := clientLooks(a, turrets)
+	raw, _ := json.Marshal(looks)
+	if !strings.Contains(string(raw), `"machine":true`) {
+		t.Fatalf("the machine flag is not projected: %s", raw)
+	}
+}

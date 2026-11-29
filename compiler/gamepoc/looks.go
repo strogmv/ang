@@ -38,9 +38,12 @@ type Look struct {
 	// it (the gait follows the body). Nil: the model's own height as built.
 	HeightM *float64 `json:"height_m,omitempty"`
 	// Idle: the stance the wearer stands in when he does not walk, work or sit (one of lookIdles: "post", a guard on duty
-	// at his post; "calm", a worker standing between jobs, characters v1 job 05). The clip is a stance of the shared UAL rig the client packs with the look (art-source/anim-stances);
+	// at his post; "calm", a worker standing between jobs, characters v1 job 05; "attention", a sentry with the arms straight down, owner 29.11). The clip is a stance of the shared UAL rig the client packs with the look (art-source/anim-stances);
 	// nil: the shared Idle. Explicitly empty is rejected (name a stance or leave the field out).
 	Idle *string `json:"idle,omitempty"`
+	// Machine: the wearer is a machine (an android, owner 29.11: «андроид — машина»): it does not breathe and does not sway, it stands motionless in
+	// the "attention" stance (the stance clip itself does not move). The client skips the breathing of world.art.breathing for it.
+	Machine bool `json:"machine,omitempty"`
 	// Parts (market people v1, part B): surfaces of the model (part_* in its record) that only some wearers wear — the
 	// fitter's kit, the trader's apron, a woman's bun or tail (looks_parts.go). Nil: the model is drawn whole, as built.
 	Parts *LookParts `json:"parts,omitempty"`
@@ -131,7 +134,7 @@ var (
 	// The height of an adult body a look may be drawn at (crown to sole, metres).
 	lookMinHeightM, lookMaxHeightM = 1.45, 2.05
 	// The idle stances of the shared UAL rig a look may name (the clips in art-source/anim-stances/v1/stances.json).
-	lookIdles = map[string]bool{"post": true, "calm": true}
+	lookIdles = map[string]bool{"post": true, "calm": true, "attention": true}
 	// The ways a look may be drawn besides the build's own materials (art.looks[].shading).
 	lookShadings = map[string]bool{"painted": true}
 )
@@ -255,7 +258,10 @@ func checkLooks(root string, a Art, person func(string) bool, turrets *TurretWat
 			return fmt.Errorf("art.looks %s: height_m %g is not an adult's height (crown to sole, %g..%g m)", key, *h, lookMinHeightM, lookMaxHeightM)
 		}
 		if i := l.Idle; i != nil && !lookIdles[*i] {
-			return fmt.Errorf("art.looks %s: idle %q is not a stance of the shared rig (post, calm); leave it out for the shared Idle", key, *i)
+			return fmt.Errorf("art.looks %s: idle %q is not a stance of the shared rig (post, calm, attention); leave it out for the shared Idle", key, *i)
+		}
+		if l.Machine && (l.Idle == nil || *l.Idle != "attention") {
+			return fmt.Errorf("art.looks %s: a machine stands motionless: its idle must be the stance \"attention\"", key)
 		}
 		if err := checkLookZones(key, l, model.Zones, l.Record); err != nil {
 			return err
@@ -397,6 +403,9 @@ func clientLooks(a Art, turrets *TurretWatchCatalog) ([]map[string]any, []map[st
 		}
 		if l.HeightM != nil {
 			row["height_m"] = *l.HeightM
+		}
+		if l.Machine {
+			row["machine"] = true
 		}
 		if l.Idle != nil {
 			row["idle"] = *l.Idle
