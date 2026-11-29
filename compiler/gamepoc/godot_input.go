@@ -78,14 +78,17 @@ type InputPrecedence struct {
 // «+»; Pad are names of Pads; the first of each is the one a hint shows. Contexts say where the action is read: two
 // actions on one key conflict only when they share one. Remap false: fixed (Esc, Enter, the arrows, a developer's keys).
 type InputAction struct {
-	ID       string        `json:"id"`
-	Group    string        `json:"group"`
-	Contexts []string      `json:"contexts"`
-	Keys     []string      `json:"keys"`
-	Pad      []string      `json:"pad"`
-	Remap    bool          `json:"remap"`
-	Hold     bool          `json:"hold"`
-	Label    InputKeyLabel `json:"label"`
+	ID       string   `json:"id"`
+	Group    string   `json:"group"`
+	Contexts []string `json:"contexts"`
+	Keys     []string `json:"keys"`
+	Pad      []string `json:"pad"`
+	// Wheel: a fixed extra binding on the mouse wheel, "up" or "down" (never remapped, not listed with the keys; a hint still
+	// shows the first key). A wheel notch is one press of the action. One direction belongs to one action per context.
+	Wheel string        `json:"wheel,omitempty"`
+	Remap bool          `json:"remap"`
+	Hold  bool          `json:"hold"`
+	Label InputKeyLabel `json:"label"`
 }
 
 var inputActionID = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
@@ -227,8 +230,26 @@ func (a *InputActions) validate() error {
 			}
 			contexts[c] = true
 		}
-		if len(one.Keys) == 0 && len(one.Pad) == 0 {
-			return fmt.Errorf("%s: neither a key nor a button", field)
+		if len(one.Keys) == 0 && len(one.Pad) == 0 && one.Wheel == "" {
+			return fmt.Errorf("%s: neither a key nor a button nor the wheel", field)
+		}
+		if one.Wheel != "" {
+			if one.Wheel != "up" && one.Wheel != "down" {
+				return fmt.Errorf("%s.wheel: \"up\" or \"down\", got %q", field, one.Wheel)
+			}
+			if one.Hold {
+				return fmt.Errorf("%s.wheel: a wheel notch is a press, not a hold", field)
+			}
+			for _, other := range a.Actions {
+				if other.ID == one.ID || other.Wheel != one.Wheel {
+					continue
+				}
+				for _, c := range other.Contexts {
+					if contexts[c] || c == "global" || contexts["global"] {
+						return fmt.Errorf("%s.wheel: %s already has the wheel %s in the context %s", field, other.ID, one.Wheel, c)
+					}
+				}
+			}
 		}
 		if !strings.HasPrefix(one.Label.Key, "ui.controls.") || one.Label.RU == "" || one.Label.EN == "" || one.Label.Context == "" {
 			return fmt.Errorf("%s.label: a ui.controls.* text with ru, en and context", field)

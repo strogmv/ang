@@ -25,6 +25,8 @@ type PaintedLocation struct {
 	Corners []PaintedCorner `json:"corners"`
 	// Painted market v1: whole levels (painted_level.go).
 	Levels []PaintedLevel `json:"levels,omitempty"`
+	// The wheel's range (world.camera_frame min_m, max_m): a corner's frame lies inside it. Unset (a test's table): 9..16.
+	frameMinM, frameMaxM float64
 }
 
 // PaintedCorner: one corner. FocusPlan is the frame's middle on the level's plan (metres: x east, y south, z up); SizeM the
@@ -233,6 +235,14 @@ func readPaintedLocation(world cue.Value, c Compiled, root string) (*PaintedLoca
 		return nil, err
 	}
 	known := func(id string) bool { _, ok := life.Locations[id]; return ok }
+	if f := world.LookupPath(cue.ParsePath("camera_frame")); f.Exists() {
+		lo, errLo := f.LookupPath(cue.ParsePath("min_m")).Float64()
+		hi, errHi := f.LookupPath(cue.ParsePath("max_m")).Float64()
+		if errLo != nil || errHi != nil {
+			return nil, fmt.Errorf("world.camera_frame min_m/max_m: %v %v", errLo, errHi)
+		}
+		out.frameMinM, out.frameMaxM = lo, hi
+	}
 	if err := checkPaintedLocation(out, known, root); err != nil {
 		return nil, fmt.Errorf("world.painted_location: %w", err)
 	}
@@ -390,14 +400,18 @@ func checkPaintedLocation(p PaintedLocation, known func(string) bool, root strin
 			return fmt.Errorf("corner %s: level %s has a corner already", c.ID, c.LevelID)
 		}
 		levels[c.LevelID] = true
-		if err := checkPaintedCorner(c, known, root); err != nil {
+		lo, hi := p.frameMinM, p.frameMaxM
+		if hi == 0 {
+			lo, hi = 9, 16
+		}
+		if err := checkPaintedCorner(c, known, root, lo, hi); err != nil {
 			return fmt.Errorf("corner %s: %w", c.ID, err)
 		}
 	}
 	return nil
 }
 
-func checkPaintedCorner(c PaintedCorner, known func(string) bool, root string) error {
+func checkPaintedCorner(c PaintedCorner, known func(string) bool, root string, frameMin, frameMax float64) error {
 	if !known(c.LevelID) {
 		return fmt.Errorf("unknown level %s", c.LevelID)
 	}
@@ -414,12 +428,12 @@ func checkPaintedCorner(c PaintedCorner, known func(string) bool, root string) e
 	w, h := c.RenderPx[0], c.RenderPx[1]
 	half := math.Min(c.SizeM*float64(w)/float64(max(h, 1)), c.SizeM) / 2
 	switch {
-	case c.SizeM < 9 || c.SizeM > 16:
-		return fmt.Errorf("size_m %v: the game's frame is 9..16 m (the wheel)", c.SizeM)
+	case c.SizeM < frameMin || c.SizeM > frameMax:
+		return fmt.Errorf("size_m %v: the game's frame is %v..%v m (the wheel)", c.SizeM, frameMin, frameMax)
 	case h < 400 || w < h || w > 8192 || h > 8192:
 		return fmt.Errorf("render_px %v: at least 400 px high, not narrower than high, at most 8192", c.RenderPx)
 	case float64(h)/c.SizeM < 50:
-		return fmt.Errorf("render_px %v over %v m: under 50 px a metre the painting is coarser than the window at 16 m", c.RenderPx, c.SizeM)
+		return fmt.Errorf("render_px %v over %v m: under 50 px a metre the painting is coarser than the window at %v m", c.RenderPx, c.SizeM, frameMax)
 	case c.DepthToleranceM < 0.005 || c.DepthToleranceM > 0.2:
 		return fmt.Errorf("depth_tolerance_m %v: 0.005..0.2 (wider paints over what the render did not see)", c.DepthToleranceM)
 	case c.EdgeM < 0 || c.EdgeM >= half:

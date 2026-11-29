@@ -53,6 +53,11 @@ func TestInputActionsTableNegative(t *testing.T) {
 		{"modifier on itself", "actions.attack.keys", func(a *InputActions) { a.Actions[1].Keys = []string{"Shift+Shift"} }},
 		{"button", "actions.attack.pad", func(a *InputActions) { a.Actions[1].Pad = []string{"R1"} }},
 		{"nothing to press", "actions.attack: neither", func(a *InputActions) { a.Actions[1].Keys, a.Actions[1].Pad = nil, nil }},
+		{"wheel direction", "actions.attack.wheel", func(a *InputActions) { a.Actions[1].Wheel = "sideways" }},
+		{"a hold on the wheel", "actions.run.wheel: a wheel notch is a press", func(a *InputActions) { a.Actions[6].Wheel = "up" }},
+		{"one wheel direction, one context", "already has the wheel up in the context", func(a *InputActions) {
+			a.Actions[0].Wheel, a.Actions[1].Wheel = "up", "up"
+		}},
 		{"label", "actions.attack.label", func(a *InputActions) { a.Actions[1].Label.Key = "ui.attack" }},
 		{"a key twice", "actions.attack: key:F twice", func(a *InputActions) { a.Actions[1].Keys = []string{"F", "F"} }},
 		{"one key, one context", "key:E in the context world: interact, attack", func(a *InputActions) { a.Actions[1].Keys = []string{"E"} }},
@@ -281,5 +286,16 @@ func TestInputGroupsAndSummary(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %s", want)
 		}
+	}
+}
+
+// A wheel-only action is an action; the two directions are two actions that may share a context.
+func TestInputActionWheel(t *testing.T) {
+	a := testInputActions()
+	a.Actions = append(a.Actions,
+		InputAction{ID: "closer", Group: "world", Contexts: []string{"world", "fight"}, Wheel: "up", Remap: true, Label: testInputLabel("closer")},
+		InputAction{ID: "farther", Group: "world", Contexts: []string{"world", "fight"}, Wheel: "down", Remap: true, Label: testInputLabel("farther")})
+	if err := a.validate(); err != nil {
+		t.Fatal(err)
 	}
 }

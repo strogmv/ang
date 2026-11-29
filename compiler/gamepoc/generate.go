@@ -403,6 +403,8 @@ type Compiled struct {
 	// Combat pace (combat_pace.go, owner 20.11): how the client plays one turn-based fight, turn-based or fast
 	// turn-based; presentation only, never in the server's world, so no pace can change an outcome.
 	CombatPace *CombatPace `json:"-"`
+	// Camera frame (camera_frame.go, 29.11): the zoom's range and distances, presentation only like the pace.
+	CameraFrame *CameraFrame `json:"-"`
 	// The input actions (godot_input.go, controls v1): every key and button the player presses, the client's InputMap;
 	// presentation only, never in the server's world.
 	InputActions *InputActions `json:"-"`
@@ -758,6 +760,9 @@ func readCompiled(project string) (Compiled, *normalizer.GRPCDef, error) {
 		return out, nil, err
 	}
 	if out.CombatPace, err = readCombatPace(world); err != nil {
+		return out, nil, err
+	}
+	if out.CameraFrame, err = readCameraFrame(world); err != nil {
 		return out, nil, err
 	}
 	if out.InputActions, err = readInputActions(world); err != nil {

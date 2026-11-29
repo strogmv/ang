@@ -497,6 +497,12 @@ static func _register_all() -> void:
 				button.device = -1
 				button.button_index = int(specification().pads[name].button)
 				InputMap.action_add_event(id, button)
+		# a fixed wheel binding (the table's `wheel`): one notch is one press of the action
+		if str(entry.get("wheel", "")) != "":
+			var notch := InputEventMouseButton.new()
+			notch.device = -1
+			notch.button_index = MOUSE_BUTTON_WHEEL_UP if str(entry.wheel) == "up" else MOUSE_BUTTON_WHEEL_DOWN
+			InputMap.action_add_event(id, notch)
 
 # ----------------------------------------------------------------------------------------------------------- the hints
 
