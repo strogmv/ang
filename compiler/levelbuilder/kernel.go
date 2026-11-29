@@ -532,6 +532,13 @@ func (c BuilderCatalog) ValidateCatalog() error {
 					return fmt.Errorf("builder %s.%s port %s: body/cart clearance", k.ID, v.ID, p.ID)
 				}
 			}
+			for _, link := range v.Vertical {
+				if builderIsAccess(link.Kind) {
+					if _, _, err := c.accessLinkNorms(v.Models, link); err != nil {
+						return fmt.Errorf("builder %s.%s vertical %s: %w", k.ID, v.ID, link.ID, err)
+					}
+				}
+			}
 		}
 	}
 	for _, a := range c.Assets {

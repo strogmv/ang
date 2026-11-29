@@ -116,7 +116,7 @@ func (c BuilderCatalog) NavigationState(l BuilderLayout, closed map[string]bool)
 	}
 	n.NavDepth = len(heights) * l.Depth
 	for _, v := range l.Vertical {
-		if v.Kind == "platform" {
+		if v.Kind == "platform" || builderIsAccess(v.Kind) { // no connector of the server navigation yet: a ladder or a spiral is a quiet link of the builder graph
 			continue
 		}
 		if len(v.Nodes) < 3 {

@@ -31,7 +31,7 @@ func RenderWith(catalog []byte, fixtures Fixtures) (map[string][]byte, error) {
 	if err := ValidateCatalog(catalog); err != nil {
 		return nil, err
 	}
-	files := map[string][]byte{"painted_pieces.gen.go": pieces.Source()}
+	files := pieces.Sources()
 	for name, source := range levelbuilder.Sources() {
 		files[name] = source
 	}

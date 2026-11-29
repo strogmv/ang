@@ -37,7 +37,7 @@ func (c BuilderCatalog) checkCart(l BuilderLayout, g builderGeometry) error {
 	n := c.navigation(l, nil)
 	deny := map[int]bool{}
 	for _, v := range l.Vertical {
-		if v.Kind != "stair" {
+		if v.Kind != "stair" && !builderIsAccess(v.Kind) { // a cart takes neither a stair nor a ladder
 			continue
 		}
 		for _, p := range v.Nodes {

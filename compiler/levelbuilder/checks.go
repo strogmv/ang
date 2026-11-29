@@ -248,7 +248,7 @@ func (c BuilderCatalog) navigationFromDecks(l BuilderLayout, closed map[string]b
 		}
 	}
 	for _, v := range l.Vertical {
-		if v.Kind != "platform" {
+		if v.Kind != "platform" && !builderIsAccess(v.Kind) { // a platform, a ladder and a spiral join their two ends
 			continue
 		}
 		for i := 1; i < len(v.Nodes); i++ {
@@ -470,7 +470,13 @@ func (c BuilderCatalog) Check(l BuilderLayout) error {
 			}
 		}
 	}
+	if err = c.checkAccess(l); err != nil {
+		return err
+	}
 	for _, v := range l.Vertical {
+		if builderIsAccess(v.Kind) {
+			continue // a ladder or a spiral is a service way for one body: its own checks (checkAccess), not the cart lane's
+		}
 		if v.Width < c.CartWidth || v.Headroom < c.BodyHeight || len(v.Nodes) < 2 {
 			return builderFail(l, "vertical-clearance", v.ID, "", BuilderPoint{}, "both landings, width and headroom required")
 		}

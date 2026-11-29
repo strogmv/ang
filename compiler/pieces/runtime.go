@@ -98,6 +98,13 @@ type PieceKind struct {
 	Edges     []PieceEdge       `json:"edges"`
 	Budget    PieceBudget       `json:"budget"`
 	Reason    string            `json:"reason"`
+	// Layer "lower": a floor below the base floor (a service landing). It is never in the terrain and never blocks; its
+	// walking surface is LevelMM below the base floor and Rail is the height of the guard around its free edges.
+	LevelMM int `json:"level_mm,omitempty"`
+	Rail    int `json:"rail_mm,omitempty"`
+	// Access is the passport of a ladder or spiral stair, Guard marks a guard rail along a floor edge (access.go).
+	Access *PieceAccess `json:"access,omitempty"`
+	Guard  *PieceGuard  `json:"guard,omitempty"`
 }
 type PiecePlaced struct {
 	ID       string    `json:"id"`
@@ -144,9 +151,10 @@ type PieceCoverRule struct {
 	Full  int   `json:"full_rays"`
 }
 type PieceCatalog struct {
-	Grid   int          `json:"grid_mm"`
-	Kinds  []PieceKind  `json:"kinds"`
-	Levels []PieceLevel `json:"levels"`
+	Grid        int              `json:"grid_mm"`
+	AccessRules PieceAccessRules `json:"access_rules"`
+	Kinds       []PieceKind      `json:"kinds"`
+	Levels      []PieceLevel     `json:"levels"`
 }
 type PieceLayout struct {
 	Level     string        `json:"level"`
@@ -276,6 +284,9 @@ func (c PieceCatalog) Validate(r PieceCoverRule) error {
 		if got := PieceDerivedCover(k, r); got != k.Cover {
 			return fmt.Errorf("pieces %s: declared cover %v differs from collision-derived %v", k.ID, k.Cover, got)
 		}
+		if err := c.validateAccessKind(k); err != nil {
+			return err
+		}
 		rots := map[int]bool{}
 		for _, rot := range k.Rotations {
 			if rot%90 != 0 || rot < 0 || rot > 270 || rots[rot] {
@@ -389,6 +400,7 @@ func (c PieceCatalog) Place(id string, seed uint64) (PieceLayout, error) {
 	cargoRNG := pieceStream(seed, "cargo")
 	unique := map[string]bool{}
 	ids := map[string]bool{}
+	var lowers []PieceLower
 	appendPiece := func(p PiecePlaced) error {
 		k, ok := c.Kind(p.Kind)
 		if !ok || !slices.Contains(k.Rotations, p.Rotation) || ids[p.ID] {
@@ -400,7 +412,9 @@ func (c PieceCatalog) Place(id string, seed uint64) (PieceLayout, error) {
 		if bounds.X < l.Fog || bounds.Y < l.Fog || bounds.X+bounds.W > l.Width-l.Fog || bounds.Y+bounds.H > l.Depth-l.Fog {
 			return fmt.Errorf("pieces %s: outside interior/fog margin", p.ID)
 		}
-		if k.Layer != "floor" {
+		if k.Layer == "lower" {
+			lowers = append(lowers, PieceLower{ID: p.ID, Rect: bounds, Level: k.LevelMM, Rail: k.Rail})
+		} else if k.Layer != "floor" {
 			for y := bounds.Y; y < bounds.Y+bounds.H; y++ {
 				for x := bounds.X; x < bounds.X+bounds.W; x++ {
 					at := PieceCell{x, y}
@@ -516,6 +530,9 @@ func (c PieceCatalog) Place(id string, seed uint64) (PieceLayout, error) {
 				return out, fmt.Errorf("pieces: cargo rule %d cannot place item %d without blocking route", i, j)
 			}
 		}
+	}
+	if err := c.checkAccessPlaced(out, floor, occupied, lowers); err != nil {
+		return out, err
 	}
 	// Union shared rail/post volumes before the ordinary SDK sees them. No duplicate physical obstacle occupies a cell.
 	cells := map[PieceCell][]PieceVolume{}
