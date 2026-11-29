@@ -15,6 +15,10 @@ import (
 // exits, sight and knowledge keep their cell semantics.
 type LifeHeroBodyModel struct {
 	RadiusMM     float64 `json:"radius_mm"`
+	// LadderClimbPerWalk: how fast the body rises on a ladder, as a fraction of its walking pace (metres of rise a second per metre a
+	// second on the floor); 0 = 0.27 (0.45 m/s at 1.67 m/s). The plan distance of a ladder is a cell or two, its rise metres: the body's
+	// pace on a ladder cell is set so that the rise takes this long.
+	LadderClimbPerWalk float64 `json:"ladder_climb_per_walk,omitempty"`
 	RunFactor    float64 `json:"run_factor"`
 	SneakFactor  float64 `json:"sneak_factor,omitempty"`
 	FollowStopMM float64 `json:"follow_stop_mm"`
@@ -28,6 +32,12 @@ func (b LifeHeroBodyModel) sneakFactor() float64 {
 	return b.SneakFactor
 }
 func (b LifeHeroBodyModel) enabled() bool { return b.RadiusMM > 0 }
+func (b LifeHeroBodyModel) ladderClimb() float64 {
+	if b.LadderClimbPerWalk == 0 {
+		return .27
+	}
+	return b.LadderClimbPerWalk
+}
 func (m LifeModel) validateHeroBody() error {
 	b := m.HeroBody
 	if !(b.sneakFactor() >= .2 && b.sneakFactor() <= .9) {
@@ -485,6 +495,7 @@ func (s *LifeState) integrateBody(m LifeModel, a *LifeActor, until int64) {
 	r := m.HeroBody.RadiusMM
 	v := m.bodyWalkPerMilli(a.Level)
  if a.WoundPaceMMS>0{v=math.Min(v,float64(a.WoundPaceMMS)/1000)}
+	v = math.Min(v, g.ladderPace(b, m.HeroBody.ladderClimb()*m.bodyWalkPerMilli(a.Level)))
 	if a.Sneaking {
 		v *= m.HeroBody.sneakFactor()
 	} else if b.Run {
@@ -1037,4 +1048,41 @@ func (s LifeState) validateBody(m LifeModel, a LifeActor) error {
 func (m LifeModel) BodyCapable(level string) bool {
 	_, ok := m.bodyGeom(level)
 	return ok
+}
+
+// ladderPace is the pace (millimetres per millisecond of motion time) the body may keep in the cell of a ladder it is on: the rise of
+// that cell (from the previous node's height, or the foot floor, to the node's own) over the cell's length at the climbing rate
+// (millimetres of rise per millisecond). A body that is not on a ladder has no limit.
+func (g lifeBodyGeom) ladderPace(b *LifeBody, climb float64) float64 {
+	if g.deck == nil || b.Layer < len(g.deck.Surfaces) || b.Layer-len(g.deck.Surfaces) >= len(g.deck.Connectors) {
+		return math.Inf(1)
+	}
+	c := g.deck.Connectors[b.Layer-len(g.deck.Surfaces)]
+	if c.Kind != "ladder" {
+		return math.Inf(1)
+	}
+	at := g.cellOf(b.X, b.Y)
+	prev := c.BottomMM
+	for _, n := range c.Nodes {
+		if n.Plan == at {
+			rise := math.Abs(float64(n.HeightMM - prev))
+			if rise < 1 {
+				return math.Inf(1)
+			}
+			return climb * g.cell / rise // a cell of g.cell mm in the time the rise takes
+		}
+		prev = n.HeightMM
+	}
+	return math.Inf(1)
+}
+
+// BodyLadderFactor is the share of the walking pace the body keeps in the cell it stands in: 1 off the ladders, the climbing pace over
+// the walking pace on a ladder cell. The client predicts the body at the pace the server reports, so the report carries this factor.
+func (m LifeModel) BodyLadderFactor(level string, b *LifeBody) float64 {
+	g, ok := m.bodyGeom(level)
+	if !ok || b == nil {
+		return 1
+	}
+	walk := m.bodyWalkPerMilli(level)
+	return math.Min(1, g.ladderPace(b, m.HeroBody.ladderClimb()*walk)/walk)
 }

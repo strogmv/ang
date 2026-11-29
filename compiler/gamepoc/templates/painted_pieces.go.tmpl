@@ -182,6 +182,12 @@ func (r *Runtime) pieceCommand(q *pb.PocLifeCommand) error {
 	if r.heroInCombat() {
 		return textError{Key: "error.combat_busy"}
 	}
+	// both hands are on the rungs: no weapon and no fight on a ladder (PieceAccess.CheckClimb, rule climb-combat)
+	if v := r.deckVolume(); v != nil {
+		if hero := r.state.Life.Actor(playerActorID); hero != nil && v.LadderNodes()[hero.Position] {
+			return textError{Key: "error.combat_on_ladder"}
+		}
+	}
 	def, ok := r.world.PaintedPieces.Level(r.currentLevel())
 	if !ok || len(def.Hostiles) == 0 {
 		return errors.New("no development hostiles")

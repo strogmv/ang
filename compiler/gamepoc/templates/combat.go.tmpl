@@ -158,7 +158,16 @@ func(r *Runtime)migrateLoadedCombatGrid(){
 func (r *Runtime) combatSpace(s behavior.CombatState) behavior.CombatSpace {
 	model := r.state.Life.GateModel(r.world.Life)
 	level := model.Locations[s.LevelID]
+	// nobody fights on a ladder, and none uses one in a fight (it costs more action points than a turn gives): the ladder's cells are closed
+	var rungs map[behavior.Cell]bool
+	if v := r.world.Decks[s.LevelID]; v != nil {
+		rungs = v.LadderNodes()
+	}
 	space := model.Space(s.LevelID, nil)
+	if len(rungs) > 0 {
+		walks := space.Walkable
+		space.Walkable = func(at behavior.Cell) bool { return !rungs[at] && walks(at) }
+	}
 	unit := level.CellMM
 	if unit < 1 {
 		unit = 1000

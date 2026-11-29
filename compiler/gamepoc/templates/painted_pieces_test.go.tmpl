@@ -344,12 +344,15 @@ func TestPaintedPiecesLadderJoinsTheHallEdgeAndTheLanding(t *testing.T) {
 	for _, n := range v.Connectors[0].Nodes {
 		nodes[n.Nav] = true
 	}
+	ticks := 0
 	walk := func(to behavior.Cell, viaLadder bool) bool {
 		if !r.lifeWalkTo(to) {
 			return false
 		}
 		passed := false
+		ticks = 0
 		for tick := 0; tick < 2000; tick++ {
+			ticks = tick
 			r.state.Tick++
 			if err = r.advanceLifeFrameBy(1); err != nil {
 				t.Fatal(err)
@@ -369,10 +372,51 @@ func TestPaintedPiecesLadderJoinsTheHallEdgeAndTheLanding(t *testing.T) {
 	if !walk(landing, true) {
 		t.Fatal("hero did not get down the ladder to the landing")
 	}
+	// 3 m of ladder take about as long as the climbing rate says (CUE world.life.hero_body.ladder_climb_per_walk 0.27 of 1.67 m/s: 0.45 m/s,
+	// 6-7 s), in real time (a tick is 1/TickHz of a real second), not the second of a walk
+	if seconds := float64(ticks) / float64(r.world.Config.TickHz); seconds < 5 || seconds > 12 {
+		t.Fatalf("the climb down took %.1f s", seconds)
+	}
 	if _, height, surface, ok := v.Locate(r.state.Life.Actor(playerActorID).Position); !ok || surface != 1 || height != -3000 {
 		t.Fatalf("hero is not on the landing: surface %d height %d", surface, height)
 	}
 	if !walk(edge, true) {
 		t.Fatal("hero did not climb back up to the hall edge")
+	}
+}
+
+// Nobody fights on a ladder and no fight uses one: its cells are closed in the encounter's space and the encounter does not start on it.
+func TestPaintedPiecesNoFightOnTheLadder(t *testing.T) {
+	r, err := New(t.TempDir(), "pieces-ladder-fight")
+	if err != nil {
+		t.Fatal(err)
+	}
+	def := r.world.PaintedPieces.Levels[0]
+	r.SetDeveloperMode(true)
+	c := &connection{out: make(chan *pb.ServerMessage, 32), stop: make(chan struct{})}
+	r.command(input{client: c, msg: &pb.ClientMessage{Msg: &pb.ClientMessage_NewGame{NewGame: &pb.PocNewGameRequest{Epoch: r.state.Epoch, Scenario: "pieces:" + def.ID, Seed: int64(def.Seed), RequestId: "ladder-fight"}}}})
+	v := r.world.Decks[def.ID]
+	rungs := v.LadderNodes()
+	if len(rungs) != 2 {
+		t.Fatalf("the bridge's ladder has two cells: %v", rungs)
+	}
+	var onRungs behavior.Cell
+	for at := range rungs {
+		onRungs = at
+	}
+	hero := r.state.Life.Actor(playerActorID)
+	hero.Position = onRungs
+	if err := r.pieceCommand(&pb.PocLifeCommand{Action: "pieces_fight"}); err == nil {
+		t.Fatal("the encounter started with the hero on the ladder")
+	}
+	hero.Position = behavior.Cell{X: def.Goal.X, Y: def.Goal.Y}
+	if err := r.pieceCommand(&pb.PocLifeCommand{Action: "pieces_fight"}); err != nil {
+		t.Fatal(err)
+	}
+	space := r.combatSpace(r.state.Combat)
+	for at := range rungs {
+		if space.Space.Walkable(at) {
+			t.Fatalf("the ladder cell %v is open in the encounter", at)
+		}
 	}
 }

@@ -69,7 +69,24 @@ type DeckNode struct {
 }
 type DeckConnector struct {
 	ID    string     `json:"id"`
-	Nodes []DeckNode `json:"nodes"`
+	Kind  string     `json:"kind,omitempty"` // "stair" or "ladder": a ladder is a way for one body with its hands on the rungs (no fight on it)
+	// BottomMM / TopMM: the heights of the two floors a ladder joins; the nodes' heights are those of their head-side boundaries
+	BottomMM int        `json:"bottom_mm,omitempty"`
+	TopMM    int        `json:"top_mm,omitempty"`
+	Nodes    []DeckNode `json:"nodes"`
+}
+
+// LadderNodes are the navigation cells of the ladders of this volume: a body on them is on the rungs.
+func (v *DeckVolume) LadderNodes() map[Cell]bool {
+	out := map[Cell]bool{}
+	for _, c := range v.Connectors {
+		if c.Kind == "ladder" {
+			for _, n := range c.Nodes {
+				out[n.Nav] = true
+			}
+		}
+	}
+	return out
 }
 type DeckSpan struct {
 	Rect     DeckRect `json:"rect"`

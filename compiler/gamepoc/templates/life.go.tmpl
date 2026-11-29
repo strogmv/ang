@@ -1074,7 +1074,7 @@ func (r *Runtime) heroBodyPB(h *behavior.LifeActor) *pb.PocHeroBody {
 	if m.Brain.Enabled {
 		per = r.state.Life.SecondsPerTick
 	}
-	walk := float64(cell) * float64(per) * 1e9 / float64(m.MoveTicks*r.tickNS());if h.WoundPaceMMS>0{walk=min(walk,float64(h.WoundPaceMMS)*float64(per)*1e9/float64(r.tickNS()))};if h.Sneaking{factor:=m.HeroBody.SneakFactor;if factor==0{factor=.55};walk*=factor}
+	walk := float64(cell) * float64(per) * 1e9 / float64(m.MoveTicks*r.tickNS()) * m.BodyLadderFactor(h.Level, b);if h.WoundPaceMMS>0{walk=min(walk,float64(h.WoundPaceMMS)*float64(per)*1e9/float64(r.tickNS()))};if h.Sneaking{factor:=m.HeroBody.SneakFactor;if factor==0{factor=.55};walk*=factor}
 	stamp := r.lifeMotionStartNS(b.Clock/1000, r.state.Life, r.state.Tick) + b.Clock%1000*r.tickNS()/(1000*per)
 	out := &pb.PocHeroBody{XMm: b.X, YMm: b.Y, Layer: int32(b.Layer), SampleNs: stamp, Mode: b.Mode, SteerX: b.DX, SteerY: b.DY, TargetXMm: b.TX, TargetYMm: b.TY, Run: b.Run, WalkMmPerS: walk, RunFactor: m.HeroBody.RunFactor, RadiusMm: m.HeroBody.RadiusMM, FollowStopMm: m.HeroBody.FollowStopMM, InputSeq: b.Seq, Moving: b.Moving, CellMm: int32(cell), FaceX: b.FX, FaceY: b.FY, Sneaking:h.Sneaking, WalkableGlyphs: r.walkableGlyphs()}
 	for _, w := range r.state.Life.HeroBodyViewRoute(r.state.Life.GateModel(m)) {
