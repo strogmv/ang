@@ -52,6 +52,9 @@ func clientArt(c Compiled) map[string]any {
 		if len(c.Art.PostureAge) > 0 {
 			art["posture_age"] = c.Art.PostureAge
 		}
+		if c.Art.Breathing != nil {
+			art["breathing"] = c.Art.Breathing
+		}
 	}
 	// The crowd's looks (looks.go): only in worlds that bind any, so earlier projects keep their resource.
 	if len(c.Art.PopulationLooks) > 0 {

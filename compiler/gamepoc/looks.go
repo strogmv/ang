@@ -192,6 +192,9 @@ func checkLooks(root string, a Art, person func(string) bool, turrets *TurretWat
 	if err := checkPostureAge(a.PostureAge); err != nil {
 		return err
 	}
+	if err := checkBreathing(a.Breathing); err != nil {
+		return err
+	}
 	records := map[string]lookRecord{}
 	for key, l := range a.Looks {
 		if !lookID.MatchString(key) || l.ID != key {

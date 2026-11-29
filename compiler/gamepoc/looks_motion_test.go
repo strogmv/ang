@@ -64,6 +64,33 @@ func TestLookMotionAcceptedAndProjected(t *testing.T) {
 	}
 }
 
+func TestBreathingAcceptedProjectedAndRejected(t *testing.T) {
+	root, a, turrets := motionFixture(t)
+	person := func(id string) bool { return id == "char.guard" }
+	a.Breathing = &Breathing{RatePerMin: 15, InhaleShare: 0.4, UpperChestDeg: 3, ChestDeg: 1.5, ShoulderLiftDeg: 2, NeckDeg: -1, HeadDeg: -0.5}
+	if err := checkLooks(root, a, person, turrets, nil); err != nil {
+		t.Fatal(err)
+	}
+	bad := map[string]func(b *Breathing){
+		"rate too fast":      func(b *Breathing) { b.RatePerMin = 60 },
+		"rate zero":          func(b *Breathing) { b.RatePerMin = 0 },
+		"inhale too long":    func(b *Breathing) { b.InhaleShare = 0.9 },
+		"chest heave":        func(b *Breathing) { b.UpperChestDeg = 20 },
+		"negative shoulders": func(b *Breathing) { b.ShoulderLiftDeg = -1 },
+		"head beyond":        func(b *Breathing) { b.HeadDeg = 9 },
+	}
+	for name, mutate := range bad {
+		t.Run(name, func(t *testing.T) {
+			root, a, turrets := motionFixture(t)
+			a.Breathing = &Breathing{RatePerMin: 15, InhaleShare: 0.4, UpperChestDeg: 3, ChestDeg: 1.5, ShoulderLiftDeg: 2, NeckDeg: -1, HeadDeg: -0.5}
+			mutate(a.Breathing)
+			if err := checkLooks(root, a, person, turrets, nil); err == nil {
+				t.Fatalf("%s: accepted", name)
+			}
+		})
+	}
+}
+
 func TestLookMotionRejected(t *testing.T) {
 	person := func(id string) bool { return id == "char.guard" }
 	look := func(f func(l *Look)) func(*Art) {

@@ -252,6 +252,8 @@ type Art struct {
 	PaintTest *PaintTest `json:"paint_test,omitempty"`
 	// What age adds to a look's posture (looks_motion.go): bands from an age up, the highest reached counts.
 	PostureAge []LookPostureAge `json:"posture_age,omitempty"`
+	// The chest's breathing over the idles and stances of every look (looks_motion.go): one rule, no per-look numbers.
+	Breathing *Breathing `json:"breathing,omitempty"`
 	// The clothing system v1 (wardrobe.go): base bodies and items checked against the wardrobe build's record; outfit rules
 	// (the crowd's kinds and the people of the world by a general rule) and people's own outfits.
 	Wardrobe      *Wardrobe               `json:"wardrobe,omitempty"`
