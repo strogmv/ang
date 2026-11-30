@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"errors"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -1017,9 +1018,10 @@ func TestLevelBuilderTestStartTouchablesAreWorkedAndSaid(t *testing.T) {
 			t.Fatalf("touchable %s: %v", touch.Use, err)
 		}
 		if touch.Exit != nil {
-			if r.state.BuilderRun.Exit != use.ID {
-				t.Fatalf("the exit %s was not kept by the run (%q)", touch.Use, r.state.BuilderRun.Exit)
+			if r.pendingExit == nil || *r.pendingExit != *touch.Exit {
+				t.Fatalf("the exit %s did not ask the server for its world (%+v)", touch.Use, r.pendingExit)
 			}
+			r.pendingExit = nil
 			if _, ok := r.world.Life.Locations[touch.Exit.Level]; !ok {
 				t.Fatalf("the exit %s leads to %q, no location", touch.Use, touch.Exit.Level)
 			}
@@ -1036,7 +1038,162 @@ func TestLevelBuilderTestStartTouchablesAreWorkedAndSaid(t *testing.T) {
 	if len(said.Interact) != len(r.canonicalWorld.TestTouch) {
 		t.Fatalf("the run lists %d touchable things, the world has %d", len(said.Interact), len(r.canonicalWorld.TestTouch))
 	}
-	if said.Exit == "" {
-		t.Fatal("the run does not say the exit was worked")
+	exits := 0
+	for _, touch := range said.Interact {
+		if touch.Exit {
+			exits++
+		}
+	}
+	if exits != 1 {
+		t.Fatalf("the run names %d ways out, the test level has one", exits)
+	}
+}
+
+var builderTestSerial int
+
+// builderTestSend sends one builder use as a client request and returns the server's answer to it.
+func builderTestSend(t *testing.T, r *Runtime, c *connection, use string) *pb.PocActionResult {
+	t.Helper()
+	for len(c.out) > 0 {
+		<-c.out
+	}
+	builderTestSerial++
+	id := fmt.Sprintf("builder-test-%s-%d", use, builderTestSerial)
+	r.command(input{client: c, msg: &pb.ClientMessage{Msg: &pb.ClientMessage_LifeCommand{LifeCommand: &pb.PocLifeCommand{Action: "builder_use", Destination: use, RequestId: id, Epoch: r.state.Epoch}}}})
+	var answer *pb.PocActionResult
+	for len(c.out) > 0 {
+		if result := (<-c.out).GetActionResult(); result != nil && result.RequestId == id {
+			answer = result
+		}
+	}
+	if answer == nil {
+		t.Fatalf("no answer to the use of %s", use)
+	}
+	return answer
+}
+
+// builderTestStand puts the hero at a use's approach, as if he had walked there.
+func builderTestStand(t *testing.T, r *Runtime, use string) {
+	t.Helper()
+	nav, err := r.world.LevelBuilder.NavigationState(*r.world.BuilderLayout, r.builderClosed())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range r.world.BuilderLayout.Uses {
+		if u.ID == use {
+			at, ok := nav.NavAt(u.Approach)
+			if !ok {
+				t.Fatalf("use %s: no navigation cell at its approach", use)
+			}
+			parkActor(r, playerActorID, r.currentLevel(), behavior.Cell(at))
+			r.syncLifeHero()
+			return
+		}
+	}
+	t.Fatalf("no use %s on %s", use, r.currentLevel())
+}
+
+// builderTestTouchGame starts a game on the frozen test level as the public game does (the authored start names it), with a hero file
+// whose profile and portrait are the given ones' (index into the file's lists).
+func builderTestTouchGame(t *testing.T, r *Runtime, c *connection, def behavior.BuilderLevel, profile, portrait int, request string) heroFileChoice {
+	t.Helper()
+	file := r.canonicalWorld.HeroFile
+	choice := &pb.PocHeroFileChoice{Profile: file.Profiles[profile].ID, Strengths: file.Default.Strengths, Episodes: file.Default.Episodes, Portrait: file.Portraits[portrait].ID}
+	r.command(input{client: c, msg: &pb.ClientMessage{Msg: &pb.ClientMessage_NewGame{NewGame: &pb.PocNewGameRequest{Epoch: r.state.Epoch, Scenario: "builder:" + def.ID, Seed: int64(def.Seed), RequestId: request, PlayerName: "Тестер", HeroFile: choice}}}})
+	if r.currentLevel() != def.ID || r.state.HeroFile == nil {
+		t.Fatal("did not enter the frozen level with a hero file")
+	}
+	return r.state.HeroFile.Choice.clone()
+}
+
+// The test level's gate and exit as the client works them, through the server's own request path (review 30.11): two uses of the gate open and
+// close it, a second new game leaves it working, and the way out starts the new world itself with the hero's file of the game he leaves — never
+// the one a client remembers (loading hero A's save after creating hero B must not make the hero B) — and a way out the new world refuses
+// leaves the hero where he stands with nothing worked.
+func TestLevelBuilderTestGateAndExitThroughTheRequestPath(t *testing.T) {
+	r, err := New(t.TempDir(), "builder-gate-exit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog := builderTestCatalog(t)
+	var def behavior.BuilderLevel
+	for _, d := range catalog.Levels {
+		if d.Frozen != nil && def.ID == "" {
+			def = d
+		}
+	}
+	start := *r.canonicalWorld.Start
+	start.Mode, start.TestLevel, start.TestKind = "test_bridge", def.ID, "builder"
+	r.canonicalWorld.Start = &start
+	if len(r.canonicalWorld.HeroFile.Profiles) < 2 || len(r.canonicalWorld.HeroFile.Portraits) < 2 {
+		t.Fatal("the test needs two profiles and two portraits in the hero file")
+	}
+	var exit *startTestExit
+	for _, touch := range r.canonicalWorld.TestTouch {
+		if touch.Exit != nil {
+			exit = touch.Exit
+		}
+	}
+	if exit == nil {
+		t.Fatal("the test level has no way out")
+	}
+	c := &connection{out: make(chan *pb.ServerMessage, 4096), stop: make(chan struct{})}
+
+	// the gate: open, then closed again (each use is its own request)
+	builderTestTouchGame(t, r, c, def, 0, 0, "builder-gate-1")
+	builderTestStand(t, r, "hall.gate_control")
+	if answer := builderTestSend(t, r, c, "hall.gate_control"); !answer.Ok || !r.state.BuilderRun.Open["hall.gate"] {
+		t.Fatalf("the gate did not open: %+v", answer)
+	}
+	if answer := builderTestSend(t, r, c, "hall.gate_control"); !answer.Ok || r.state.BuilderRun.Open["hall.gate"] {
+		t.Fatalf("the gate did not close again: %+v", answer)
+	}
+
+	// a second new game: the gate still works
+	second := builderTestTouchGame(t, r, c, def, 1, 1, "builder-gate-2")
+	builderTestStand(t, r, "hall.gate_control")
+	if answer := builderTestSend(t, r, c, "hall.gate_control"); !answer.Ok || !r.state.BuilderRun.Open["hall.gate"] {
+		t.Fatalf("after a second new game the gate did not open: %+v", answer)
+	}
+	if reflect.DeepEqual(second, r.canonicalWorld.HeroFile.Default) {
+		t.Fatal("the second hero is the default one: the test would not tell the files apart")
+	}
+
+	// a way out the new world refuses (it starts elsewhere): nothing is worked, the hero stays on the level, the answer says no
+	epoch := r.state.Epoch
+	refused := *exit
+	refused.Level = "level.c7_copper_dock"
+	if _, ok := r.world.Life.Locations[refused.Level]; !ok || refused.Level == exit.Level {
+		t.Fatalf("%s is no other location of the Life world", refused.Level)
+	}
+	saved := r.canonicalWorld.TestTouch
+	r.canonicalWorld.TestTouch = append([]startTestInteract(nil), saved...)
+	for i := range r.canonicalWorld.TestTouch {
+		if r.canonicalWorld.TestTouch[i].Exit != nil {
+			r.canonicalWorld.TestTouch[i].Exit = &refused
+		}
+	}
+	builderTestStand(t, r, "exit.exit")
+	if answer := builderTestSend(t, r, c, "exit.exit"); answer.Ok {
+		t.Fatal("a way out into a world that starts elsewhere was taken")
+	}
+	if r.state.Epoch != epoch || r.currentLevel() != def.ID || r.state.BuilderCompleted || r.pendingExit != nil {
+		t.Fatalf("a refused way out changed the game: epoch %s level %s completed %v", r.state.Epoch, r.currentLevel(), r.state.BuilderCompleted)
+	}
+	r.canonicalWorld.TestTouch = saved
+
+	// the way out: a new world, in the exit's level, with the hero's file of the game he leaves
+	builderTestStand(t, r, "exit.exit")
+	if answer := builderTestSend(t, r, c, "exit.exit"); !answer.Ok {
+		t.Fatalf("the way out was refused: %+v", answer)
+	}
+	if r.state.Epoch == epoch || r.currentLevel() != exit.Level {
+		t.Fatalf("the way out did not start the new world: epoch %s (was %s), level %s", r.state.Epoch, epoch, r.currentLevel())
+	}
+	if r.state.HeroFile == nil || !reflect.DeepEqual(r.state.HeroFile.Choice, second) {
+		t.Fatalf("the new world has another hero than the one who left: %+v, wanted %+v", r.state.HeroFile, second)
+	}
+	if r.state.PlayerName != "Тестер" || r.state.BuilderCompleted || len(r.state.BuilderRun.Open) != 0 {
+		t.Fatalf("the new world carries the test level's run: %q %+v", r.state.PlayerName, r.state.BuilderRun)
 	}
 }

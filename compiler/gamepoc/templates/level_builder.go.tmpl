@@ -80,16 +80,15 @@ type builderRunState struct {
 	Open  map[string]bool   `json:"open,omitempty"`
 	Deck  map[string]string `json:"deck,omitempty"`
 	Items map[string]bool   `json:"items,omitempty"`
-	// the use of the level's way out the hero worked (the level is done); the client reads where it leads from the interact list
-	Exit string `json:"exit,omitempty"`
 }
 
 func (s builderRunState) clone() builderRunState {
-	return builderRunState{Open: maps.Clone(s.Open), Deck: maps.Clone(s.Deck), Items: maps.Clone(s.Items), Exit: s.Exit}
+	return builderRunState{Open: maps.Clone(s.Open), Deck: maps.Clone(s.Deck), Items: maps.Clone(s.Items)}
 }
 
 // builderRunView is what the client gets of the run: the run itself and, on the test level of the authored start, the things the pointer
-// may touch there (world.test_touch: a use by id, its hover label, for the way out where it leads).
+// may touch there (world.test_touch: a use by id, its hover label). Where a way out leads is the server's business (builderTestExit): the
+// client only follows the new world.
 type builderRunView struct {
 	builderRunState
 	Interact []builderTouch `json:"interact,omitempty"`
@@ -98,9 +97,10 @@ type builderRunView struct {
 // builderTouch is one touchable thing as the client gets it: its use, its hover label (the text key ui.builder.touch.<use id>) and, for the
 // way out, where it leads.
 type builderTouch struct {
-	Use     string         `json:"use"`
-	NameKey string         `json:"name_key"`
-	Exit    *startTestExit `json:"exit,omitempty"`
+	Use     string `json:"use"`
+	NameKey string `json:"name_key"`
+	// Exit: this touchable thing is the level's way out; the server leads the hero on (builderTestExit)
+	Exit bool `json:"exit,omitempty"`
 }
 
 // builderOpen: a builder level opens for the developer and, as the level of the authored test start (world.start.test_level), in an
@@ -336,11 +336,24 @@ func (r *Runtime) appendBuilder(msg *pb.PocGameState) {
 	view := builderRunView{builderRunState: r.state.BuilderRun}
 	if s := r.canonicalWorld.Start; s != nil && s.Mode == "test_bridge" && s.TestLevel == l.Level {
 		for _, touch := range r.canonicalWorld.TestTouch {
-			view.Interact = append(view.Interact, builderTouch{Use: touch.Use, NameKey: "ui.builder.touch." + touch.Use, Exit: touch.Exit})
+			view.Interact = append(view.Interact, builderTouch{Use: touch.Use, NameKey: "ui.builder.touch." + touch.Use, Exit: touch.Exit != nil})
 		}
 	}
 	run, _ := json.Marshal(view)
 	msg.BuilderRunJson = string(run)
+}
+
+// builderTestExit: where the use leads when it is the way out of the authored test level (world.test_touch, start_mode.cue), else nil.
+func (r *Runtime) builderTestExit(level, use string) *startTestExit {
+	if s := r.canonicalWorld.Start; s == nil || s.Mode != "test_bridge" || s.TestLevel != level {
+		return nil
+	}
+	for _, touch := range r.canonicalWorld.TestTouch {
+		if touch.Use == use {
+			return touch.Exit
+		}
+	}
+	return nil
 }
 
 // builderCommand is the hero's hand on a builder level: he stands at the
@@ -350,6 +363,10 @@ func (r *Runtime) builderCommand(q *pb.PocLifeCommand) error {
 	l := r.world.BuilderLayout
 	if l == nil || !r.builderOpen(l.Level) || l.Level != r.currentLevel() {
 		return errors.New("builder levels require developer mode")
+	}
+	// no gate, deck or way out is worked in the middle of a fight (the same refusal as every other hand of the hero)
+	if r.heroInCombat() {
+		return textError{Key: "error.combat_busy"}
 	}
 	hero := r.state.Life.Actor(playerActorID)
 	if hero == nil || hero.Trip != nil || r.state.Paused {
@@ -455,8 +472,13 @@ func (r *Runtime) builderCommand(q *pb.PocLifeCommand) error {
 			run.Deck[v.ID] = there
 		}
 	case "exit", "guarded_exit":
+		if exit := r.builderTestExit(l.Level, use.ID); exit != nil {
+			// the test level's way out leads into another world: nothing of this run is kept (the world is replaced), and the command's
+			// handler starts that world (pendingExit, runtime.go) — if it cannot, the hero stays here and nothing was worked
+			r.pendingExit = exit
+			return nil
+		}
 		r.state.BuilderCompleted = true
-		run.Exit = use.ID
 	case "inspect":
 		// a job of the maintenance bay done by hand (the 24 V junction, the gate's drive valves, the high lamp): no item, the run keeps
 		// that it was done

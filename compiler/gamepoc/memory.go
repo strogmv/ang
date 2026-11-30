@@ -277,7 +277,7 @@ type StoryTestInteract struct {
 	Exit *StoryTestExit `json:"exit,omitempty"`
 }
 
-// StoryTestExit is where the test level's exit leads: a new game of Scenario that goes on to Level.
+// StoryTestExit is where the test level's exit leads: a new game of Scenario that must start in Level (the server checks it).
 type StoryTestExit struct {
 	Scenario string `json:"scenario"`
 	Level    string `json:"level"`

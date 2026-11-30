@@ -379,6 +379,8 @@ type receipt struct {
 
 type Runtime struct {
  allowDeveloper bool
+ // the way out the hero worked this command (builderTestExit); the command's handler starts its world (memory only)
+ pendingExit *startTestExit
  dev *dialogueDev
  story storySchedule
 <<ANG if .GodotScreens ANG>> screenRoutes *screenAccessRoutes <<ANG end ANG>>
@@ -1012,7 +1014,20 @@ func (r *Runtime) command(in input) {
 <<ANG end ANG>><<ANG end ANG>><<ANG end ANG>>
 		r.sendState(c)
 	case "life":
+		r.pendingExit = nil
 		err := r.lifeCommand(m.GetLifeCommand())
+		if exit := r.pendingExit; exit != nil && err == nil {
+			// the test level's way out (builderTestExit): this request's answer is the new world's, started by the server with the
+			// hero's file of the game he leaves; a refusal leaves him where he stands
+			r.pendingExit = nil
+			var keep *heroFileChoice
+			if f := r.state.HeroFile; f != nil && !f.Legacy {
+				keep = &f.Choice
+			}
+			r.newGame(c, id, action, slot, &pb.PocNewGameRequest{Scenario: exit.Scenario, PlayerName: r.state.PlayerName}, keep, exit.Level)
+			break
+		}
+		r.pendingExit = nil
 		r.action(c, id, action, slot, err)
 		r.sendState(c)
 	case "crafting":
@@ -1025,104 +1040,7 @@ func (r *Runtime) command(in input) {
 		r.heroFileAction(c, id, err)
 		r.sendState(c)
 	case "new":
-		v := m.GetNewGame()
-		scenario := v.Scenario
-		if scenario == "" && !v.RunCaptureDemo {
-			scenario = "none"
-		}
-		world, layout, err := r.newGameWorld(scenario)
-		if err != nil {
-			r.action(c, id, action, slot, err)
-			return
-		}
-		// the hero's personal file (hero_file.go): read and complete before the running game is replaced
-		var file heroFileChoice
-		if world.HeroFile != nil {
-			if file, err = world.HeroFile.read(v.HeroFile); err == nil {
-				err = world.HeroFile.complete(file)
-			}
-			if err != nil {
-				r.action(c, id, action, slot, err)
-				return
-			}
-		}
-		seed := v.Seed
-		if seed == 0 {
-			seed = world.Config.Seed
-		}
-  if strings.HasPrefix(scenario,"pieces:"){world,err=r.pieceWorld(pieceScenario(scenario),uint64(seed));if err!=nil{r.action(c,id,action,slot,err);return}}
-		if strings.HasPrefix(scenario,"builder:"){world,err=r.builderWorld(strings.TrimPrefix(scenario,"builder:"),uint64(seed),v.BuilderOptionsJson);if err!=nil{r.action(c,id,action,slot,err);return}}else if v.BuilderOptionsJson!=""{r.action(c,id,action,slot,errors.New("builder options require a builder scenario"));return}
-		// the world's seed stays the menu's; the conversation checks get this game's own value unless one is passed
-		checkSeed := v.CheckSeed
-		if checkSeed != 0 && !world.Config.DebugPerception {
-			r.action(c, id, action, slot, errors.New("a fixed check value is for debug builds only"))
-			return
-		}
-		if checkSeed == 0 {
-			checkSeed = drawCheckSeed()
-		}
-		name := v.PlayerName
-		if name == "" {
-			name = "Герой"
-		}
-		if len(name) > 128 {
-			r.action(c, id, action, slot, errors.New("player name too long"))
-			return
-		}
-		count, isLife := lifeScenarioPopulation(scenario)
-		opening := world.Start != nil && scenario == world.Start.Scenario
-		if opening || layout != "" || world.PlayableID!="" || world.PieceLayout!=nil || world.BuilderLayout!=nil {
-			isLife = true
-		}
-		candidate := &Runtime{world: world}
-		items, err := inv.New(candidate.inventoryModelFor(isLife), seed)
-		if err != nil {
-			r.action(c, id, action, slot, err)
-			return
-		}
-		var life behavior.LifeState
-		if isLife {
-			life, err = world.Life.StartWithPopulation(count, playerActorID)
-			if err != nil {
-				r.action(c, id, action, slot, err)
-				return
-			}
-			if world.Config.PlayerStartSecondsPerTick > 0 && c.playerPackage {
-				life.SecondsPerTick = world.Config.PlayerStartSecondsPerTick
-				if hero := life.Actor(playerActorID); hero != nil { hero.Manual = true }
-			}
-			if layout != "" {
-				life.ControlledActorID = playerActorID
-				life.Actor(playerActorID).Manual = true
-			}
-		}
-		// the new game is built in place and swapped back on a failure: the running game stays as it was
-		previousWorld, previousState, previousStore, previousStory := r.world, r.state, r.openStore, r.story
-		restore := func(err error) {
-			r.world, r.state, r.openStore, r.story = previousWorld, previousState, previousStore, previousStory
-			r.action(c, id, action, slot, err)
-		}
-		r.world = world
-		r.openStore = ""
-		r.state = state{Builder:world.BuilderSave,Memory:memoryState{Migrated:memoryMigrationVersion, StoryVersion:storyProgressVersion},Wounds:wounds.Save{Version:1},Playable:playableSceneState{ID:world.PlayableID},SDKLayout: layout, Inventory: items, Active: true, Epoch: newEpoch(), Seed: seed, CheckSeed: checkSeed, PlayerName: name, Player: world.Spawn, Speed: 1}
-		r.story = storySchedule{}
-		if isLife {
-			r.initLifeState(life)
-			if err := r.heroFileNewGame(file); err != nil {
-				restore(err)
-				return
-			}
-            if err:=r.initPlayableScene();err!=nil{restore(err);return}
-			if opening {
-				if err := r.startStory(); err != nil { restore(err); return }
-			}
-		} else {
-			r.initDemo(scenario)
-		}
-		r.updateExploration()
-		r.saves.restart()
-		r.action(c, id, action, slot, nil)
-		r.sendState(c)
+		r.newGame(c, id, action, slot, m.GetNewGame(), nil, "")
 	case "options":
 		v := m.GetGameOptions()
 		if r.state.Life.PopulationFailure != "" && !v.Paused {
@@ -1191,6 +1109,118 @@ func (r *Runtime) command(in input) {
 		}
 		r.queueDisk(diskJob{client: c, id: id, action: action, slot: slot, epoch: epoch})
 	}
+}
+// newGame starts a new world from the entry v (the client's «new game», or the test level's way out: builderTestExit). The running game is
+// replaced only when the whole new one is built; any failure answers the request and leaves it as it was. keep: the hero's file the new world
+// takes instead of reading v's (the way out carries the file of the game it leaves, never one the client remembers); wantLevel: the level the
+// new world must start in (the way out's own destination), else the new world is refused.
+func (r *Runtime) newGame(c *connection, id, action, slot string, v *pb.PocNewGameRequest, keep *heroFileChoice, wantLevel string) {
+	scenario := v.Scenario
+	if scenario == "" && !v.RunCaptureDemo {
+		scenario = "none"
+	}
+	world, layout, err := r.newGameWorld(scenario)
+	if err != nil {
+		r.action(c, id, action, slot, err)
+		return
+	}
+	// the hero's personal file (hero_file.go): read and complete before the running game is replaced
+	var file heroFileChoice
+	if world.HeroFile != nil {
+		if keep != nil {
+			file = keep.clone()
+		} else {
+			file, err = world.HeroFile.read(v.HeroFile)
+		}
+		if err == nil {
+			err = world.HeroFile.complete(file)
+		}
+		if err != nil {
+			r.action(c, id, action, slot, err)
+			return
+		}
+	}
+	seed := v.Seed
+	if seed == 0 {
+		seed = world.Config.Seed
+	}
+  if strings.HasPrefix(scenario,"pieces:"){world,err=r.pieceWorld(pieceScenario(scenario),uint64(seed));if err!=nil{r.action(c,id,action,slot,err);return}}
+	if strings.HasPrefix(scenario,"builder:"){world,err=r.builderWorld(strings.TrimPrefix(scenario,"builder:"),uint64(seed),v.BuilderOptionsJson);if err!=nil{r.action(c,id,action,slot,err);return}}else if v.BuilderOptionsJson!=""{r.action(c,id,action,slot,errors.New("builder options require a builder scenario"));return}
+	// the world's seed stays the menu's; the conversation checks get this game's own value unless one is passed
+	checkSeed := v.CheckSeed
+	if checkSeed != 0 && !world.Config.DebugPerception {
+		r.action(c, id, action, slot, errors.New("a fixed check value is for debug builds only"))
+		return
+	}
+	if checkSeed == 0 {
+		checkSeed = drawCheckSeed()
+	}
+	name := v.PlayerName
+	if name == "" {
+		name = "Герой"
+	}
+	if len(name) > 128 {
+		r.action(c, id, action, slot, errors.New("player name too long"))
+		return
+	}
+	count, isLife := lifeScenarioPopulation(scenario)
+	opening := world.Start != nil && scenario == world.Start.Scenario
+	if opening || layout != "" || world.PlayableID!="" || world.PieceLayout!=nil || world.BuilderLayout!=nil {
+		isLife = true
+	}
+	candidate := &Runtime{world: world}
+	items, err := inv.New(candidate.inventoryModelFor(isLife), seed)
+	if err != nil {
+		r.action(c, id, action, slot, err)
+		return
+	}
+	var life behavior.LifeState
+	if isLife {
+		life, err = world.Life.StartWithPopulation(count, playerActorID)
+		if err != nil {
+			r.action(c, id, action, slot, err)
+			return
+		}
+		if world.Config.PlayerStartSecondsPerTick > 0 && c.playerPackage {
+			life.SecondsPerTick = world.Config.PlayerStartSecondsPerTick
+			if hero := life.Actor(playerActorID); hero != nil { hero.Manual = true }
+		}
+		if layout != "" {
+			life.ControlledActorID = playerActorID
+			life.Actor(playerActorID).Manual = true
+		}
+	}
+	// the new game is built in place and swapped back on a failure: the running game stays as it was
+	previousWorld, previousState, previousStore, previousStory := r.world, r.state, r.openStore, r.story
+	restore := func(err error) {
+		r.world, r.state, r.openStore, r.story = previousWorld, previousState, previousStore, previousStory
+		r.action(c, id, action, slot, err)
+	}
+	r.world = world
+	r.openStore = ""
+	r.state = state{Builder:world.BuilderSave,Memory:memoryState{Migrated:memoryMigrationVersion, StoryVersion:storyProgressVersion},Wounds:wounds.Save{Version:1},Playable:playableSceneState{ID:world.PlayableID},SDKLayout: layout, Inventory: items, Active: true, Epoch: newEpoch(), Seed: seed, CheckSeed: checkSeed, PlayerName: name, Player: world.Spawn, Speed: 1}
+	r.story = storySchedule{}
+	if isLife {
+		r.initLifeState(life)
+		if err := r.heroFileNewGame(file); err != nil {
+			restore(err)
+			return
+		}
+            if err:=r.initPlayableScene();err!=nil{restore(err);return}
+		if opening {
+			if err := r.startStory(); err != nil { restore(err); return }
+		}
+	} else {
+		r.initDemo(scenario)
+	}
+	if wantLevel != "" && r.currentLevel() != wantLevel {
+		restore(fmt.Errorf("new game %q starts in %q, not in %q", scenario, r.currentLevel(), wantLevel))
+		return
+	}
+	r.updateExploration()
+	r.saves.restart()
+	r.action(c, id, action, slot, nil)
+	r.sendState(c)
 }
 func (r *Runtime) queueDisk(j diskJob) bool {
 	select {
