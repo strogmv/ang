@@ -271,6 +271,18 @@ type StoryStart struct {
 	TestKind string `json:"test_kind"`
 }
 
+// StoryTestInteract is one touchable thing of the test level (start_mode.cue, world.test_touch).
+type StoryTestInteract struct {
+	Use  string         `json:"use"`
+	Exit *StoryTestExit `json:"exit,omitempty"`
+}
+
+// StoryTestExit is where the test level's exit leads: a new game of Scenario that goes on to Level.
+type StoryTestExit struct {
+	Scenario string `json:"scenario"`
+	Level    string `json:"level"`
+}
+
 type StoryPromotion struct {
 	Status string `json:"status"`
 	Fact   string `json:"fact"`
@@ -1668,6 +1680,22 @@ func checkMemory(c *Compiled) error {
 			}
 		default:
 			return fmt.Errorf("world.start: unknown mode %q", start.Mode)
+		}
+		seenUse := map[string]bool{}
+		for _, touch := range c.TestTouch {
+			if seenUse[touch.Use] {
+				return fmt.Errorf("world.test_touch names use %q twice", touch.Use)
+			}
+			seenUse[touch.Use] = true
+			if touch.Exit == nil {
+				continue
+			}
+			if _, ok := life.Locations[touch.Exit.Level]; !ok {
+				return fmt.Errorf("world.test_touch exit %q leads to %q, no location of the Life world", touch.Use, touch.Exit.Level)
+			}
+			if touch.Exit.Scenario != "life" && touch.Exit.Scenario != "life100" && touch.Exit.Scenario != "life300" {
+				return fmt.Errorf("world.test_touch exit %q leads to unknown scenario %q", touch.Use, touch.Exit.Scenario)
+			}
 		}
 		for _, actor := range sortedKeys(start.Promotions) {
 			promotion := start.Promotions[actor]

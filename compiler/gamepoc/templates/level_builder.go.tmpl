@@ -80,10 +80,27 @@ type builderRunState struct {
 	Open  map[string]bool   `json:"open,omitempty"`
 	Deck  map[string]string `json:"deck,omitempty"`
 	Items map[string]bool   `json:"items,omitempty"`
+	// the use of the level's way out the hero worked (the level is done); the client reads where it leads from the interact list
+	Exit string `json:"exit,omitempty"`
 }
 
 func (s builderRunState) clone() builderRunState {
-	return builderRunState{Open: maps.Clone(s.Open), Deck: maps.Clone(s.Deck), Items: maps.Clone(s.Items)}
+	return builderRunState{Open: maps.Clone(s.Open), Deck: maps.Clone(s.Deck), Items: maps.Clone(s.Items), Exit: s.Exit}
+}
+
+// builderRunView is what the client gets of the run: the run itself and, on the test level of the authored start, the things the pointer
+// may touch there (world.test_touch: a use by id, its hover label, for the way out where it leads).
+type builderRunView struct {
+	builderRunState
+	Interact []builderTouch `json:"interact,omitempty"`
+}
+
+// builderTouch is one touchable thing as the client gets it: its use, its hover label (the text key ui.builder.touch.<use id>) and, for the
+// way out, where it leads.
+type builderTouch struct {
+	Use     string         `json:"use"`
+	NameKey string         `json:"name_key"`
+	Exit    *startTestExit `json:"exit,omitempty"`
 }
 
 // builderOpen: a builder level opens for the developer and, as the level of the authored test start (world.start.test_level), in an
@@ -316,7 +333,13 @@ func (r *Runtime) appendBuilder(msg *pb.PocGameState) {
 	msg.BuilderLayoutRevision = r.world.BuilderLayoutRevision
 	msg.BuilderNavigationJson = r.world.BuilderNavigationJSON
 	msg.BuilderNavigationRevision = r.world.BuilderNavigationRevision
-	run, _ := json.Marshal(r.state.BuilderRun)
+	view := builderRunView{builderRunState: r.state.BuilderRun}
+	if s := r.canonicalWorld.Start; s != nil && s.Mode == "test_bridge" && s.TestLevel == l.Level {
+		for _, touch := range r.canonicalWorld.TestTouch {
+			view.Interact = append(view.Interact, builderTouch{Use: touch.Use, NameKey: "ui.builder.touch." + touch.Use, Exit: touch.Exit})
+		}
+	}
+	run, _ := json.Marshal(view)
 	msg.BuilderRunJson = string(run)
 }
 
@@ -433,6 +456,7 @@ func (r *Runtime) builderCommand(q *pb.PocLifeCommand) error {
 		}
 	case "exit", "guarded_exit":
 		r.state.BuilderCompleted = true
+		run.Exit = use.ID
 	case "inspect":
 		// a job of the maintenance bay done by hand (the 24 V junction, the gate's drive valves, the high lamp): no item, the run keeps
 		// that it was done

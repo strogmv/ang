@@ -367,6 +367,8 @@ type Compiled struct {
 	Memory        *Memory                  `json:"memory,omitempty"`
 	Conversations map[string]*Conversation `json:"conversations,omitempty"`
 	Start         *StoryStart              `json:"start,omitempty"`
+	// the touchable things of the test level (start_mode.cue, world.test_touch); beside Start because the quest workspace dumps world.start
+	TestTouch     []StoryTestInteract `json:"test_touch,omitempty"`
 	memoryLinks   *memoryLinks
 	linksPage     []byte
 	memoryScripts map[string]string
@@ -693,6 +695,11 @@ func readCompiled(project string) (Compiled, *normalizer.GRPCDef, error) {
 	if v := world.LookupPath(cue.ParsePath("start")); v.Exists() {
 		out.Start = &StoryStart{}
 		if err := decodeStrict(v, "world.start", out.Start); err != nil {
+			return out, nil, err
+		}
+	}
+	if v := world.LookupPath(cue.ParsePath("test_touch")); v.Exists() {
+		if err := decodeStrict(v, "world.test_touch", &out.TestTouch); err != nil {
 			return out, nil, err
 		}
 	}

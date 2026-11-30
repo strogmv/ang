@@ -954,3 +954,89 @@ func TestLevelBuilderFrozenBayJobsAreWorkedByHand(t *testing.T) {
 		t.Fatalf("the bay has %d jobs, it has three (the 24 V junction, the drive valves, the lamp)", jobs)
 	}
 }
+
+// The touchable things of the test level (start_mode.cue, world.test_touch): each names a real use of the level's layout and has its
+// hover label in both languages; worked by hand, the gate opens and the exit is kept by the run; the run the client gets lists them and says
+// which exit was worked, where it leads is in the list (an existing Life location).
+func TestLevelBuilderTestStartTouchablesAreWorkedAndSaid(t *testing.T) {
+	r, err := New(t.TempDir(), "builder-touchables")
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog := builderTestCatalog(t)
+	var def behavior.BuilderLevel
+	for _, d := range catalog.Levels {
+		if d.Frozen != nil && def.ID == "" {
+			def = d
+		}
+	}
+	start := *r.canonicalWorld.Start
+	start.Mode, start.TestLevel, start.TestKind = "test_bridge", def.ID, "builder"
+	r.canonicalWorld.Start = &start
+	if len(r.canonicalWorld.TestTouch) == 0 {
+		t.Fatal("the world lists no touchable things on the test level")
+	}
+	file := r.canonicalWorld.HeroFile
+	choice := &pb.PocHeroFileChoice{Profile: file.Default.Profile, Strengths: file.Default.Strengths, Episodes: file.Default.Episodes, Portrait: file.Default.Portrait}
+	c := &connection{out: make(chan *pb.ServerMessage, 64), stop: make(chan struct{})}
+	r.command(input{client: c, msg: &pb.ClientMessage{Msg: &pb.ClientMessage_NewGame{NewGame: &pb.PocNewGameRequest{Epoch: r.state.Epoch, Scenario: "builder:" + def.ID, Seed: int64(def.Seed), RequestId: "builder-touch", HeroFile: choice}}}})
+	if r.currentLevel() != def.ID {
+		t.Fatal("did not enter the frozen level")
+	}
+	for _, touch := range r.canonicalWorld.TestTouch {
+		var use behavior.BuilderUse
+		for _, u := range r.world.BuilderLayout.Uses {
+			if u.ID == touch.Use {
+				use = u
+			}
+		}
+		if use.ID == "" {
+			t.Fatalf("touchable %q is no use of the level", touch.Use)
+		}
+		for _, locale := range []string{"ru", "en"} {
+			if text := r.localText(locale, "ui.builder.touch."+touch.Use, "ui.builder.touch."+touch.Use); text == "ui.builder.touch."+touch.Use || text == "" {
+				t.Fatalf("touchable %s has no hover label in %s (%s)", touch.Use, locale, "ui.builder.touch."+touch.Use)
+			}
+		}
+		nav, err := r.world.LevelBuilder.NavigationState(*r.world.BuilderLayout, r.builderClosed())
+		if err != nil {
+			t.Fatal(err)
+		}
+		at, ok := nav.NavAt(use.Approach)
+		if !ok {
+			t.Fatalf("touchable %s: no navigation cell at its approach", touch.Use)
+		}
+		parkActor(r, playerActorID, def.ID, behavior.Cell{X: at.X + 6, Y: at.Y})
+		r.syncLifeHero()
+		if err = r.builderCommand(&pb.PocLifeCommand{Action: "builder_use", Destination: use.ID}); err == nil {
+			t.Fatalf("touchable %s was worked from six cells away", touch.Use)
+		}
+		parkActor(r, playerActorID, def.ID, behavior.Cell(at))
+		r.syncLifeHero()
+		if err = r.builderCommand(&pb.PocLifeCommand{Action: "builder_use", Destination: use.ID}); err != nil {
+			t.Fatalf("touchable %s: %v", touch.Use, err)
+		}
+		if touch.Exit != nil {
+			if r.state.BuilderRun.Exit != use.ID {
+				t.Fatalf("the exit %s was not kept by the run (%q)", touch.Use, r.state.BuilderRun.Exit)
+			}
+			if _, ok := r.world.Life.Locations[touch.Exit.Level]; !ok {
+				t.Fatalf("the exit %s leads to %q, no location", touch.Use, touch.Exit.Level)
+			}
+		} else if !r.state.BuilderRun.Open[use.Target] {
+			t.Fatalf("the touchable %s did not open %s", touch.Use, use.Target)
+		}
+	}
+	msg := &pb.PocGameState{}
+	r.appendBuilder(msg)
+	var said builderRunView
+	if err := json.Unmarshal([]byte(msg.BuilderRunJson), &said); err != nil {
+		t.Fatal(err)
+	}
+	if len(said.Interact) != len(r.canonicalWorld.TestTouch) {
+		t.Fatalf("the run lists %d touchable things, the world has %d", len(said.Interact), len(r.canonicalWorld.TestTouch))
+	}
+	if said.Exit == "" {
+		t.Fatal("the run does not say the exit was worked")
+	}
+}

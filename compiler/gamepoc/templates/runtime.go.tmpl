@@ -136,6 +136,8 @@ type worldData struct {
 	Memory        *memoryCatalog              `json:"memory"`
 	Conversations map[string]*conversationDef `json:"conversations"`
 	Start *storyStartDef `json:"start"`
+	// the touchable things of the test level (start_mode.cue, world.test_touch)
+	TestTouch []startTestInteract `json:"test_touch"`
 	// the hero's personal file (hero_file.go): nil without world.hero_file
 	HeroFile *heroFileCatalog `json:"hero_file"`
  Peddlers                peddlerCatalog                  `json:"peddlers"`

@@ -232,6 +232,16 @@ type storyStartDef struct {
 	TestKind string `json:"test_kind"`
 }
 
+type startTestInteract struct {
+	Use  string         `json:"use"`
+	Exit *startTestExit `json:"exit"`
+}
+
+type startTestExit struct {
+	Scenario string `json:"scenario"`
+	Level    string `json:"level"`
+}
+
 type conversationDef struct {
 	StageLevel string `json:"stage_level"`
 	NamedSpeakers map[string]string `json:"named_speakers"`
