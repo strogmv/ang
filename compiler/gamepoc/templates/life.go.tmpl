@@ -382,6 +382,7 @@ func (r *Runtime) sendLifeState(c *connection) {
 	r.appendVending(view, hero, msg.PlayerView, c.locale)
 	r.appendPeddlers(view, hero, msg.PlayerView, c.locale)
 	r.appendTalkTargets(view, hero, msg.PlayerView, c.locale)
+	r.appendChestTargets(view, hero, c.locale)
 	r.appendVisitors(view, hero, msg.PlayerView)
  r.appendTurretWatch(view, hero, msg.PlayerView)
  r.appendAccessZones(view, hero, msg.PlayerView)
@@ -467,6 +468,7 @@ func (r *Runtime) lifeCommand(q *pb.PocLifeCommand) error {
  case "debug_next_morning": return r.encounterCommand(q)
  // story memory: open a talk with a person, answer in it (conversation.go); encounter_choice is the custody's old name
  case "conversation_open", "conversation_choice", "encounter_choice", "conversation_buy", "conversation_sell", "conversation_trade": return r.conversationCommand(q)
+ case "chest_open": return r.chestOpenCommand(q.Destination)
  case "busker_choice": return r.buskerCommand(q)
  case "interact":return r.playableInteract(q.Destination)
  case "illumination_power_off","illumination_power_on":return r.illuminationCommand(q.Action,q.Destination)

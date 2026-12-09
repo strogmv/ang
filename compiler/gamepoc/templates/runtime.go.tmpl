@@ -413,6 +413,8 @@ type Runtime struct {
 	// the last reason logged for each slot that does not load (save-problems.log in the data folder; memory only)
 	saveNotes map[string]string
 	openStore                                string
+	// the container of the world open as a chest (inventory_chest.go.tmpl); memory only, a load or a new level closes it
+	chest, chestNote, chestConfirm          string
 	pb.UnimplementedGameServiceServer
 	world                  worldData
 	canonicalWorld         worldData
@@ -705,6 +707,7 @@ func (r *Runtime) moveDurationNS() int64 {
 	return int64(time.Second) / int64(r.world.Config.TickHz) * r.world.Config.MoveEveryTicks
 }
 func (r *Runtime) step() {
+	r.chestUpkeep()
 	// story memory (owner 21.11, doc 09 «мир ждёт — весь шаг мира»): while the hero answers in an open talk the whole
 	// world step waits — no tick, no reservations, zones, cranes, Life or exploration; the talk counts its own real time
 	// (its answer and linger seconds, conversation.go), which a pause stops too

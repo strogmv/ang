@@ -74,7 +74,7 @@ func (g *screenCompiler) targets(s *GodotScreens) error {
 			}
 			target.Bind[key] = value
 		}
-		if target.Action != "" && target.Action != "life_enter" && target.Action != "talk" {
+		if target.Action != "" && target.Action != "life_enter" && target.Action != "talk" && target.Action != "chest_open" {
 			return fmt.Errorf("screen %s field %s.action: unknown action", g.id, field)
 		}
 		// talk (story memory): the server opens the person's conversation; the column opens by its own state
@@ -85,6 +85,10 @@ func (g *screenCompiler) targets(s *GodotScreens) error {
 			if _, ok := target.Bind["actor"]; !ok {
 				return fmt.Errorf("screen %s field %s.bind.actor: required", g.id, field)
 			}
+		}
+		// chest_open: the server opens the container as a chest; the screen opens by its own state (a container of the world)
+		if target.Action == "chest_open" && target.Screen != "" {
+			return fmt.Errorf("screen %s field %s: a chest_open action opens no screen of its own", g.id, field)
 		}
 		if target.Action == "life_enter" {
 			if target.Screen != "" {

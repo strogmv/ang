@@ -31,6 +31,7 @@ type lifeInventoryCache struct {
 
 func (r *Runtime) inventoryModelFor(life bool) inv.Model {
 	m := r.world.Inventory
+	m.Level = r.world.Config.LevelID
 	if !life || len(r.world.PaintedInventoryAnchors) == 0 {
 		return m
 	}

@@ -1791,6 +1791,8 @@ func generatePOC(project string, legacyUnity bool) error {
 		"conversation_test.go.tmpl":             filepath.Join(project, "internal/poc/conversation_generated_test.go"),
 		"dialogue.go.tmpl":                      filepath.Join(project, "internal/poc/dialogue.gen.go"),
 		"inventory_dress.go.tmpl":               filepath.Join(project, "internal/poc/inventory_dress.gen.go"),
+		"inventory_chest.go.tmpl":               filepath.Join(project, "internal/poc/inventory_chest.gen.go"),
+		"inventory_chest_test.go.tmpl":          filepath.Join(project, "internal/poc/inventory_chest_generated_test.go"),
 		"inventory_dress_test.go.tmpl":          filepath.Join(project, "internal/poc/inventory_dress_generated_test.go"),
 		"hero_file.go.tmpl":                     filepath.Join(project, "internal/poc/hero_file.gen.go"),
 		"hero_file_test.go.tmpl":                filepath.Join(project, "internal/poc/hero_file_generated_test.go"),

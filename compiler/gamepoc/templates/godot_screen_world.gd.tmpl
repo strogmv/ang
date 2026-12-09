@@ -94,6 +94,10 @@ func open(target: Dictionary) -> void:
 		if target.get("enabled", false):
 			host.link.controls.life("enter", str(target.id), 0, host.request_id())
 		return
+	# a container of the world: the server opens it as a chest, the chest screen opens by the state
+	if target.kind.get("action", "") == "chest_open":
+		host.link.controls.life("chest_open", str(target.id), 0, host.request_id())
+		return
 	# a person who has something to say: the server opens the conversation, its column opens by the state
 	if target.kind.get("action", "") == "talk":
 		host.link.controls.life("conversation_open", str(target.id), 0, host.request_id())
@@ -109,7 +113,7 @@ func peaceful(target: Dictionary) -> bool:
 			cancel()
 			open(target)
 		return true
-	if target.kind.get("screen", "").is_empty() and target.kind.get("action", "") != "talk":
+	if target.kind.get("screen", "").is_empty() and not target.kind.get("action", "") in ["talk", "chest_open"]:
 		return false
 	pending = target.uid
 	last_walk = Vector2i(-1, -1)
@@ -165,7 +169,7 @@ func nearest() -> Dictionary:
 	var selected: Dictionary = {}
 	var score := INF
 	for target in targets:
-		if not target.reachable or (target.kind.get("screen", "").is_empty() and not target.kind.get("action", "") in ["life_enter", "talk"]):
+		if not target.reachable or (target.kind.get("screen", "").is_empty() and not target.kind.get("action", "") in ["life_enter", "talk", "chest_open"]):
 			continue
 		# a talk and a trade on the same person: the higher priority wins at the same distance
 		var distance: float = visual.hero_distance(target) - float(target.kind.get("priority", 0)) * 0.001

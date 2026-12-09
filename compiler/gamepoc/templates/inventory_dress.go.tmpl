@@ -388,10 +388,13 @@ func (r *Runtime) dressCommand(c *connection, q *pb.PocInventoryCommand, result 
 	}
 	switch q.Action {
 	case "dress_open":
+		// the plain item screen opens: an open chest is closed (the world is not held for a screen that is gone)
+		r.chestClose()
 		c.dressEpoch, c.dressView = r.state.Epoch, nil
 		result.Ok = true
 		return true
 	case "dress_close":
+		r.chestClose()
 		c.dressEpoch, c.dressView = "", nil
 		result.Ok = true
 		return true
@@ -412,6 +415,10 @@ func (r *Runtime) dressCommand(c *connection, q *pb.PocInventoryCommand, result 
 		} else {
 			say("item_changed")
 		}
+		return true
+	}
+	if strings.HasPrefix(q.Action, "dress_chest_") {
+		r.chestCommand(c, q, tag, result)
 		return true
 	}
 	i := r.state.Inventory.Items[q.ItemId]
@@ -658,6 +665,7 @@ type dressViewKey struct {
 	ap                   int
 	requestSteps         string
 	able, canHold        bool
+	chest, chestNote     string
 }
 
 // An open column holds the world outside combat. In a fight the view may be
@@ -672,6 +680,7 @@ func (r *Runtime) dressRequestSteps() string {
 }
 
 func (r *Runtime) appendOpenDress(c *connection, msg *pb.PocGameState) {
+	r.chestUpkeep()
 	if !r.dressOpen(c) || msg.Inventory == nil {
 		return
 	}
@@ -680,6 +689,7 @@ func (r *Runtime) appendOpenDress(c *connection, msg *pb.PocGameState) {
 		epoch:    r.state.Epoch, locale: c.locale, level: r.currentLevel(), position: r.state.Player,
 		fighting: r.heroInCombat(), paused: r.state.Paused, captured: r.state.Demo.Captured,
 		requestSteps: r.dressRequestSteps(),
+		chest:        r.chest, chestNote: r.chestNote,
 	}
 	if key.fighting {
 		key.turn = r.state.Combat.Turn
@@ -796,6 +806,7 @@ func (r *Runtime) appendDress(view *pb.PocInventoryView, locale string) {
 		group := groups[heroBackpack]
 		group.CapacityLine = fmt.Sprintf(r.dressText(locale, "volume"), float64(s.Stores[pack].Capacity.Volume)/1000)
 	}
+	r.appendChest(d, locale, before)
 	view.Dress = d
 }
 

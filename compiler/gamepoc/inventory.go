@@ -315,6 +315,9 @@ func inventoryModel(world, level cue.Value, levelID string, resolvedLife ...json
 		}
 	}
 	m.Sources = append(m.Sources, businessStock...)
+	if err := chestModel(&m, policy); err != nil {
+		return m, err
+	}
 	sort.Slice(m.Sources, func(i, j int) bool { return m.Sources[i].ID < m.Sources[j].ID })
 	if _, err := inv.New(m, 425); err != nil {
 		return m, fmt.Errorf("inventory initial state: %w", err)
@@ -410,6 +413,84 @@ func validateInventoryDress(c *Compiled) error {
 		}
 		if (d.Visibility != 0 || d.ShowsCaste != "") && !consumers["visibility"] {
 			return fmt.Errorf("%s: visible clothing has no recognition consumer", id)
+		}
+	}
+	return nil
+}
+
+// chestModel: the chest policy and the containers of the world (inventory_chest.cue). A container is an ordinary store of kind
+// "container" anchored at a cell of its level; what it holds is ordinary initial stock; the chest policy adds only who may open
+// it, what opens the lock and how «take all» goes.
+func chestModel(m *inv.Model, policy cue.Value) error {
+	chest := policy.LookupPath(cue.ParsePath("chest"))
+	if !chest.Exists() {
+		return nil
+	}
+	var data struct {
+		TakeAP  int `json:"take_ap"`
+		PutAP   int `json:"put_ap"`
+		OpenFor struct {
+			Own     bool `json:"own"`
+			Unowned bool `json:"unowned"`
+			Foreign bool `json:"foreign"`
+		} `json:"open_for"`
+		TakeAll struct {
+			OnMisfit string `json:"on_misfit"`
+		} `json:"take_all"`
+		Containers map[string]struct {
+			Level    string `json:"level"`
+			At       inv.Cell
+			Name     string `json:"name"`
+			Owner    string `json:"owner"`
+			Locked   bool   `json:"locked"`
+			KeyItem  string `json:"key_item"`
+			Capacity struct {
+				Volume int64 `json:"volume_ml"`
+				Stacks int   `json:"stacks"`
+			} `json:"capacity"`
+			Contents []struct {
+				Item      string  `json:"item"`
+				Qty       int64   `json:"qty"`
+				Condition float64 `json:"condition"`
+				Owner     string  `json:"owner"`
+			} `json:"contents"`
+		} `json:"containers"`
+	}
+	raw, err := chest.MarshalJSON()
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(raw, &data); err != nil {
+		return err
+	}
+	if data.OpenFor.Foreign {
+		return fmt.Errorf("world.inventory.chest.open_for.foreign: someone else's container is never offered")
+	}
+	if m.Dress == nil {
+		return fmt.Errorf("world.inventory.chest: the chest is a mode of the dress screen; world.inventory.dress is required")
+	}
+	m.Chest = &inv.ChestPolicy{TakeAP: data.TakeAP, PutAP: data.PutAP, OwnOpens: data.OpenFor.Own, FreeOpens: data.OpenFor.Unowned,
+		OnMisfit: data.TakeAll.OnMisfit, Containers: map[string]inv.ChestContainer{}}
+	names := make([]string, 0, len(data.Containers))
+	for name := range data.Containers {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		c := data.Containers[name]
+		id := c.Level + "/chest/" + name
+		if _, exists := m.Stores[id]; exists {
+			return fmt.Errorf("duplicate chest store %s", id)
+		}
+		m.Stores[id] = inv.Store{ID: id, Name: c.Name, Kind: "container", Anchor: inv.Anchor{Kind: "world", Level: c.Level, At: c.At},
+			Capacity: inv.Capacity{Mass: 9000000000000000, Volume: c.Capacity.Volume, Stacks: c.Capacity.Stacks}, Owner: c.Owner, Locked: c.Locked}
+		m.Chest.Containers[id] = inv.ChestContainer{KeyItem: c.KeyItem}
+		for n, line := range c.Contents {
+			if _, ok := m.Definitions[line.Item]; !ok {
+				return fmt.Errorf("%s: unknown item %s", id, line.Item)
+			}
+			m.Sources = append(m.Sources, inv.Source{ID: fmt.Sprintf("%s/%d", id, n), Definition: line.Item, Quantity: line.Qty,
+				Condition: int64(math.Round(line.Condition * 1000000)), Owner: line.Owner, Location: inv.Location{Kind: "store", Store: id}, Level: c.Level})
 		}
 	}
 	return nil

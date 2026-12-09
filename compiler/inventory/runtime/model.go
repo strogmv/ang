@@ -61,6 +61,21 @@ type DressPolicy struct {
 	Requests          map[string]DressRequest `json:"requests,omitempty"`
 }
 
+// ChestContainer: what a container of the world holds beyond a store: the item that opens its lock.
+type ChestContainer struct {
+	KeyItem string `json:"key_item,omitempty"`
+}
+
+// ChestPolicy: a container of the world opens as a chest in the inventory screen (content/world/inventory_chest.cue).
+type ChestPolicy struct {
+	TakeAP     int                       `json:"take_ap"`
+	PutAP      int                       `json:"put_ap"`
+	OwnOpens   bool                      `json:"open_own"`
+	FreeOpens  bool                      `json:"open_unowned"`
+	OnMisfit   string                    `json:"take_all_on_misfit"`
+	Containers map[string]ChestContainer `json:"containers,omitempty"`
+}
+
 func DressStore(actor, kind string) string { return ActorStore(actor) + "/" + kind }
 
 type Definition struct {
@@ -139,6 +154,8 @@ type Source struct {
 	NothingWeight int64    `json:"nothing_weight"`
 	Loot          []Loot   `json:"loot,omitempty"`
 	Grade         Grade    `json:"grade,omitzero"`
+	// Level: the stock exists only in the game of that level (a container of a level holds its things there and nowhere else); empty = every game.
+	Level string `json:"level,omitempty"`
 }
 type Market struct {
 	PriceUnit string   `json:"price_unit"`
@@ -166,7 +183,10 @@ type ActionPolicy struct {
 	ConsentTicks int64 `json:"transfer_consent_ticks"`
 }
 type Model struct {
+	// Level: the level this game starts on (set by the runtime per world); a source with a Level of another level is not stocked.
+	Level           string                 `json:"-"`
 	Dress           *DressPolicy           `json:"dress,omitempty"`
+	Chest           *ChestPolicy           `json:"chest,omitempty"`
 	Deliveries      []Delivery             `json:"deliveries,omitempty"`
 	Shopfronts      []Shopfront            `json:"shopfronts,omitempty"`
 	Actions         ActionPolicy           `json:"actions"`
@@ -256,6 +276,9 @@ func New(m Model, seed int64) (State, error) {
 	}
 	seen := map[string]bool{}
 	for _, src := range m.Sources {
+		if src.Level != "" && src.Level != m.Level {
+			continue
+		}
 		if src.ID == "" || seen[src.ID] {
 			return s, fmt.Errorf("duplicate source %q", src.ID)
 		}
@@ -329,6 +352,9 @@ func New(m Model, seed int64) (State, error) {
 		return s, err
 	}
 	for _, src := range m.Sources {
+		if src.Level != "" && src.Level != m.Level {
+			continue
+		}
 		if _, err := s.Root(m, src.Location); err != nil {
 			return s, fmt.Errorf("source %s: %w", src.ID, err)
 		}
