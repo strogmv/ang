@@ -157,6 +157,10 @@ func clientResource(c Compiled) ([]byte, error) {
 	if c.FootContact != nil {
 		view["foot_contact"] = clientFootContact(c.FootContact)
 	}
+	// People skeleton v1 only in worlds that have it: the bones, sockets and triangle caps of every pack (the packer and the client read it).
+	if c.PeopleSkeleton != nil {
+		view["people_skeleton"] = clientPeopleSkeleton(c.PeopleSkeleton)
+	}
 	// Cloth motion v1 only in worlds that have it: per level, the strip curtains people push and the drapes a draft sways.
 	if c.ClothMotion != nil {
 		view["cloth_motion"] = clientClothMotion(c.ClothMotion)
