@@ -357,6 +357,14 @@ func (r *Runtime) dressAction(q *pb.PocInventoryCommand, i inv.Item) (inv.Action
 		if !own {
 			return a, access, "item_changed"
 		}
+		// a bag is put down on a free cell of floor, like by the chest's «Положить» (inventory_chest.go.tmpl)
+		if r.chestBag(i) && !dressWorn(i) {
+			cell, ok := r.chestFloorCell()
+			if !ok || !r.world.Inventory.Chest.Bag.Floor {
+				return a, access, "chest_err_no_floor"
+			}
+			access.At = cell
+		}
 	case heroBelt, heroPockets, heroBackpack:
 		if !own || dressWorn(i) || r.dressGroup(s, i) == kind {
 			return a, access, "item_changed"
@@ -415,6 +423,10 @@ func (r *Runtime) dressCommand(c *connection, q *pb.PocInventoryCommand, result 
 		} else {
 			say("item_changed")
 		}
+		return true
+	}
+	if q.Action == "dress_chest_putdown" {
+		r.chestPutDownCommand(c, q, tag, result)
 		return true
 	}
 	if strings.HasPrefix(q.Action, "dress_chest_") {
@@ -603,7 +615,9 @@ func (r *Runtime) dressRow(locale string, i inv.Item, before dressEffects, turn 
 				actions = append(actions, group)
 			}
 		}
-		actions = append(actions, "drop")
+		if !r.chestBag(i) {
+			actions = append(actions, "drop")
+		}
 	}
 	for _, action := range actions {
 		q := &pb.PocInventoryCommand{Action: "dress_" + action, ItemId: i.ID, Quantity: i.Quantity, ExpectedRevision: i.Revision, ExpectedTurn: turn}
@@ -640,6 +654,10 @@ func (r *Runtime) dressRow(locale string, i inv.Item, before dressEffects, turn 
 		v.WeightLine = r.dressWeight(locale, effect)
 		v.MassG, v.NoisePermille = effect.mass, int32(effect.noise)
 		row.Actions = append(row.Actions, v)
+	}
+	// a carried bag: «Положить» on the floor or a shelf place, the bag with everything in it
+	if r.carried(i) && !worn && r.chestBag(i) {
+		r.appendChestDownActions(locale, row, i, before)
 	}
 	return row
 }

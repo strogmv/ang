@@ -93,3 +93,85 @@ func TestChestStockIsOfItsLevelOnly(t *testing.T) {
 		}
 	}
 }
+
+const chestBagPolicyCUE = `chest: {
+	take_ap: 0, put_ap: 0
+	open_for: {own: true, unowned: true, foreign: false}
+	take_all: {on_misfit: "skip"}
+	bag: {open: true, take: true, put_down: {floor: true, shelf: false}, floor_things_per_cell: 1}
+	bags: sack: {
+		level: "level.t", at: {X: 2, Y: 3}, item: "item.sack", owner: "char.hero", condition: 0.5
+		contents: [{item: "item.a", qty: 2, condition: 1}, {item: "item.a", qty: 1, condition: 0.25}]
+	}
+}`
+
+func chestBagModel() inv.Model {
+	m := chestTestModel()
+	m.Definitions["item.sack"] = inv.Definition{ID: "item.sack", Name: "sack", Carrier: "physical", StackLimit: 1, Mass: 100, Volume: 5000, ContainerVolume: 5000}
+	m.Version, m.MaxDepth, m.MaxItems = 1, 4, 100
+	m.Reservation.MaxTicks, m.Reservation.MaxPerActor, m.Reservation.MaxTotal = 10, 4, 10
+	m.Levels = map[string]inv.Cell{"level.t": {X: 10, Y: 10}}
+	m.Owners = map[string]bool{"char.hero": true}
+	m.Actors = map[string]bool{"char.hero": true}
+	m.Definitions["item.a"] = inv.Definition{ID: "item.a", Name: "a", Carrier: "physical", StackLimit: 10, Mass: 1, Volume: 1}
+	return m
+}
+
+// A bag of a level is one container item lying on the floor with its things inside it; the policy says what may be done with it.
+func TestChestModelCompilesBags(t *testing.T) {
+	m := chestBagModel()
+	if err := chestModel(&m, cuecontext.New().CompileString(chestBagPolicyCUE)); err != nil {
+		t.Fatal(err)
+	}
+	if b := m.Chest.Bag; !b.Open || !b.Take || !b.Floor || b.Shelf || b.FloorThings != 1 {
+		t.Fatalf("bag policy: %+v", b)
+	}
+	m.Level = "level.t"
+	s, err := inv.New(m, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := inv.InstanceID("level.t/chest/bag/sack", 0, 0)
+	bag, ok := s.Items[id]
+	if !ok || bag.Location.Kind != "ground" || bag.Location.At != (inv.Cell{X: 2, Y: 3}) || bag.Owner != "char.hero" || bag.Condition != 500000 {
+		t.Fatalf("the bag: %+v", bag)
+	}
+	if st, ok := s.Stores[inv.ItemStore(id)]; !ok || st.Anchor.Kind != "item" || st.Capacity.Volume != 5000 {
+		t.Fatalf("the bag's own store: %+v", st)
+	}
+	inside := 0
+	for _, i := range s.Items {
+		if i.Location.Store == inv.ItemStore(id) {
+			inside += int(i.Quantity)
+		}
+	}
+	if inside != 3 {
+		t.Fatalf("the bag holds %d things, want 3", inside)
+	}
+	// another level's game holds neither the bag nor its things
+	m.Level = "level.other"
+	s, err = inv.New(m, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.Items[id]; ok || len(s.Items) != 0 {
+		t.Fatalf("the bag exists in another level's game: %d items", len(s.Items))
+	}
+}
+
+// A bag of a level must be a container item; a floor to put a bag on holds at least one thing.
+func TestChestModelRefusesBadBags(t *testing.T) {
+	ctx := cuecontext.New()
+	m := chestBagModel()
+	if err := chestModel(&m, ctx.CompileString(strings.Replace(chestBagPolicyCUE, `item: "item.sack"`, `item: "item.a"`, 1))); err == nil || !strings.Contains(err.Error(), "no container item") {
+		t.Fatalf("a bag that is not a container must be refused, got %v", err)
+	}
+	m = chestBagModel()
+	if err := chestModel(&m, ctx.CompileString(strings.Replace(chestBagPolicyCUE, `floor_things_per_cell: 1`, `floor_things_per_cell: 0`, 1))); err == nil || !strings.Contains(err.Error(), "floor_things_per_cell") {
+		t.Fatalf("a floor for bags with no room must be refused, got %v", err)
+	}
+	m = chestBagModel()
+	if err := chestModel(&m, ctx.CompileString(strings.Replace(chestBagPolicyCUE, `item: "item.a", qty: 2`, `item: "item.zzz", qty: 2`, 1))); err == nil || !strings.Contains(err.Error(), "unknown item") {
+		t.Fatalf("an unknown item in a bag must be refused, got %v", err)
+	}
+}

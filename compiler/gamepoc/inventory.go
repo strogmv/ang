@@ -437,6 +437,28 @@ func chestModel(m *inv.Model, policy cue.Value) error {
 		TakeAll struct {
 			OnMisfit string `json:"on_misfit"`
 		} `json:"take_all"`
+		Bag struct {
+			Open    bool `json:"open"`
+			Take    bool `json:"take"`
+			PutDown struct {
+				Floor bool `json:"floor"`
+				Shelf bool `json:"shelf"`
+			} `json:"put_down"`
+			FloorThings int `json:"floor_things_per_cell"`
+		} `json:"bag"`
+		Bags map[string]struct {
+			Level     string `json:"level"`
+			At        inv.Cell
+			Item      string  `json:"item"`
+			Owner     string  `json:"owner"`
+			Condition float64 `json:"condition"`
+			Contents  []struct {
+				Item      string  `json:"item"`
+				Qty       int64   `json:"qty"`
+				Condition float64 `json:"condition"`
+				Owner     string  `json:"owner"`
+			} `json:"contents"`
+		} `json:"bags"`
 		Containers map[string]struct {
 			Level    string `json:"level"`
 			At       inv.Cell
@@ -470,7 +492,11 @@ func chestModel(m *inv.Model, policy cue.Value) error {
 		return fmt.Errorf("world.inventory.chest: the chest is a mode of the dress screen; world.inventory.dress is required")
 	}
 	m.Chest = &inv.ChestPolicy{TakeAP: data.TakeAP, PutAP: data.PutAP, OwnOpens: data.OpenFor.Own, FreeOpens: data.OpenFor.Unowned,
-		OnMisfit: data.TakeAll.OnMisfit, Containers: map[string]inv.ChestContainer{}}
+		OnMisfit: data.TakeAll.OnMisfit, Containers: map[string]inv.ChestContainer{},
+		Bag: inv.BagPolicy{Open: data.Bag.Open, Take: data.Bag.Take, Floor: data.Bag.PutDown.Floor, Shelf: data.Bag.PutDown.Shelf, FloorThings: data.Bag.FloorThings}}
+	if data.Bag.FloorThings < 0 || (data.Bag.PutDown.Floor && data.Bag.FloorThings < 1) {
+		return fmt.Errorf("world.inventory.chest.bag.floor_things_per_cell must be at least 1 when a bag may be put on the floor")
+	}
 	names := make([]string, 0, len(data.Containers))
 	for name := range data.Containers {
 		names = append(names, name)
@@ -491,6 +517,34 @@ func chestModel(m *inv.Model, policy cue.Value) error {
 			}
 			m.Sources = append(m.Sources, inv.Source{ID: fmt.Sprintf("%s/%d", id, n), Definition: line.Item, Quantity: line.Qty,
 				Condition: int64(math.Round(line.Condition * 1000000)), Owner: line.Owner, Location: inv.Location{Kind: "store", Store: id}, Level: c.Level})
+		}
+	}
+	bagNames := make([]string, 0, len(data.Bags))
+	for name := range data.Bags {
+		bagNames = append(bagNames, name)
+	}
+	sort.Strings(bagNames)
+	for _, name := range bagNames {
+		b := data.Bags[name]
+		d, ok := m.Definitions[b.Item]
+		if !ok || d.ContainerVolume < 1 {
+			return fmt.Errorf("world.inventory.chest.bags.%s: %s is no container item", name, b.Item)
+		}
+		id := b.Level + "/chest/bag/" + name
+		condition := b.Condition
+		if condition <= 0 {
+			condition = 1
+		}
+		// the bag is one fixed instance on the floor; its things are initial stock of the bag's own store (item/<instance>)
+		m.Sources = append(m.Sources, inv.Source{ID: id, Definition: b.Item, Quantity: 1, Condition: int64(math.Round(condition * 1000000)), Owner: b.Owner,
+			Location: inv.Location{Kind: "ground", Level: b.Level, At: b.At}, Level: b.Level})
+		for n, line := range b.Contents {
+			if _, ok := m.Definitions[line.Item]; !ok {
+				return fmt.Errorf("%s: unknown item %s", id, line.Item)
+			}
+			m.Sources = append(m.Sources, inv.Source{ID: fmt.Sprintf("%s/%d", id, n), Definition: line.Item, Quantity: line.Qty,
+				Condition: int64(math.Round(line.Condition * 1000000)), Owner: line.Owner,
+				Location: inv.Location{Kind: "store", Store: inv.ItemStore(inv.InstanceID(id, 0, 0))}, Level: b.Level})
 		}
 	}
 	return nil

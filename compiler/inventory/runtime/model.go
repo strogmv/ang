@@ -74,6 +74,20 @@ type ChestPolicy struct {
 	FreeOpens  bool                      `json:"open_unowned"`
 	OnMisfit   string                    `json:"take_all_on_misfit"`
 	Containers map[string]ChestContainer `json:"containers,omitempty"`
+	Bag        BagPolicy                 `json:"bag"`
+}
+
+// BagPolicy: a portable container (a bag: any container item that is not worn) is a chest while it lies in the world, and
+// goes with its contents. Where it may be put down (content/world/inventory_chest.cue, bag).
+type BagPolicy struct {
+	// Open: a bag lying on the floor or standing on a shelf opens as a chest.
+	Open bool `json:"open"`
+	// Take: the hero takes the bag itself, with everything in it.
+	Take bool `json:"take"`
+	// Floor, Shelf: where a carried bag may be put down; FloorThings is how many things may lie on one cell of floor.
+	Floor       bool `json:"put_down_floor"`
+	Shelf       bool `json:"put_down_shelf"`
+	FloorThings int  `json:"floor_things_per_cell"`
 }
 
 func DressStore(actor, kind string) string { return ActorStore(actor) + "/" + kind }

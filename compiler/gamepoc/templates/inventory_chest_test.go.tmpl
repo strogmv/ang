@@ -558,3 +558,706 @@ func TestChestStockIsNotInOtherGames(t *testing.T) {
 		t.Fatal("a game on the bridge holds nothing in the hero's box")
 	}
 }
+
+// ---- portable chests (bags): content/world/inventory_chest.cue, bag and bags ----
+
+func chestBagID() string { return inv.InstanceID("level.pilot_bridge/chest/bag/hero_bag", 0, 0) }
+
+func chestBag(t *testing.T, r *Runtime) inv.Item {
+	t.Helper()
+	b, ok := r.state.Inventory.Items[chestBagID()]
+	if !ok {
+		t.Fatalf("the hero's bag is not in the game of the bridge")
+	}
+	return b
+}
+
+// chestBagContents: what the bag holds (definition -> quantity), however it is placed.
+func chestBagContents(r *Runtime) map[string]int64 { return chestHolds(r, inv.ItemStore(chestBagID())) }
+
+func chestSaveLoad(t *testing.T, r *Runtime, slot string) {
+	t.Helper()
+	r.chestClose()
+	if err := r.writeSave(slot, r.snapshotState()); err != nil {
+		t.Fatal(err)
+	}
+	loaded, _, err := r.readSave(slot)
+	if err != nil {
+		t.Fatalf("the save does not load: %v", err)
+	}
+	r.state = loaded
+	if err := r.state.Inventory.Validate(r.inventoryModelFor(true)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func chestWire(t *testing.T, r *Runtime, c *connection, q *pb.PocInventoryCommand) *pb.PocInventoryResult {
+	t.Helper()
+	q.Epoch = r.state.Epoch
+	q.Sequence = r.state.Inventory.Cursors[playerActorID].Sequence + 1
+	r.inventoryCommand(c, q)
+	var result *pb.PocInventoryResult
+	for len(c.out) > 0 {
+		if receipt := (<-c.out).GetInventoryResult(); receipt != nil {
+			result = receipt
+		}
+	}
+	if result == nil {
+		t.Fatalf("%s returned no receipt", q.Action)
+	}
+	return result
+}
+
+func chestTakeBag(t *testing.T, r *Runtime, c *connection) *pb.PocInventoryResult {
+	t.Helper()
+	v := chestView(t, r, c)
+	return chestWire(t, r, c, &pb.PocInventoryCommand{Action: "dress_chest_take_bag", ExpectedRevision: v.Chest.Revision})
+}
+
+func chestPutDown(t *testing.T, r *Runtime, c *connection, store string) *pb.PocInventoryResult {
+	t.Helper()
+	r.inventoryCommand(c, &pb.PocInventoryCommand{Epoch: r.state.Epoch, Action: "dress_open"})
+	b := chestBag(t, r)
+	return chestWire(t, r, c, &pb.PocInventoryCommand{Action: "dress_chest_putdown", ItemId: b.ID, Quantity: b.Quantity, ExpectedRevision: b.Revision, StoreId: store})
+}
+
+func chestOpenBag(t *testing.T, r *Runtime) *pb.PocDressView {
+	t.Helper()
+	id := inv.ItemStore(chestBagID())
+	if err := r.lifeCommand(&pb.PocLifeCommand{Action: "chest_open", Destination: id}); err != nil {
+		t.Fatalf("open the bag: %v", err)
+	}
+	v := chestView(t, r, r.client)
+	if v == nil || !v.ChestOpen || v.Chest == nil || v.Chest.Id != id || !v.Chest.Bag || v.Chest.TakeBag == nil {
+		t.Fatalf("the dress view carries no open bag: %+v", v)
+	}
+	return v
+}
+
+func chestMass(r *Runtime) int64 {
+	load, _ := r.state.Inventory.ActorLoad(r.inventoryModelFor(true), playerActorID)
+	return load.Mass
+}
+
+// chestShelf adds a shelf place (a store of the kind surface) of the level at the cell: test data, the bridge has none.
+func chestShelf(r *Runtime, name string, at behavior.Cell, volume int64, stacks int) string {
+	id := chestID(name)
+	st := inv.Store{ID: id, Name: "ui.chest.hero_kit.name", Kind: "surface", Anchor: inv.Anchor{Kind: "world", Level: "level.pilot_bridge", At: inv.Cell{X: at.X, Y: at.Y}},
+		Capacity: inv.Capacity{Mass: 9000000000000000, Volume: volume, Stacks: stacks}}
+	stores := make(map[string]inv.Store, len(r.world.Inventory.Stores)+1)
+	for k, v := range r.world.Inventory.Stores {
+		stores[k] = v
+	}
+	stores[id] = st
+	r.world.Inventory.Stores, r.canonicalWorld.Inventory.Stores = stores, stores
+	r.state.Inventory.Stores[id] = st
+	return id
+}
+
+// The bag lies on the floor of the bridge at the world's cell, beside the hero's box, and is the hero's own.
+func TestBagLiesInTheWorldWithItsThings(t *testing.T) {
+	r, _ := chestBridge(t, behavior.Cell{X: 19, Y: 14})
+	b := chestBag(t, r)
+	def := r.world.Inventory.Definitions[b.Definition]
+	if b.Location.Kind != "ground" || b.Location.Level != "level.pilot_bridge" || b.Owner != playerActorID || def.ContainerVolume < 1 {
+		t.Fatalf("the bag: %+v", b)
+	}
+	if !r.chestFloorFree(point{b.Location.At.X, b.Location.At.Y}) && r.world.Inventory.Chest.Bag.FloorThings < 2 {
+		// the bag itself holds its cell: it is the one thing lying there
+		lying := 0
+		for _, i := range r.state.Inventory.Items {
+			if i.Location.Kind == "ground" && i.Location.At == b.Location.At {
+				lying++
+			}
+		}
+		if lying != 1 {
+			t.Fatalf("the bag shares its cell: %d things lie there", lying)
+		}
+	}
+	// the bridge terrain at the bag's cell is walkable floor, not a crate, a wall or a store's cell
+	terrain := r.currentTerrain()
+	if !r.world.Life.Walkable[string(terrain[b.Location.At.Y][b.Location.At.X])] {
+		t.Fatalf("the bag lies in a cell that is not floor: %q", terrain[b.Location.At.Y][b.Location.At.X])
+	}
+	for id, st := range r.state.Inventory.Stores {
+		if st.Anchor.Kind == "world" && st.Anchor.At == b.Location.At && st.Anchor.Level == b.Location.Level {
+			t.Fatalf("the bag lies in the cell of %s", id)
+		}
+	}
+	want := map[string]int64{"item.hub_food_pancake": 2, "item.vm_tea_pack": 1, "item.vm_med_patch": 2}
+	got := chestBagContents(r)
+	if len(got) != len(want) {
+		t.Fatalf("bag contents %v, want %v", got, want)
+	}
+	for k, n := range want {
+		if got[k] != n {
+			t.Fatalf("bag contents %v, want %v", got, want)
+		}
+	}
+	if err := r.state.Inventory.Validate(r.inventoryModelFor(true)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A click on the bag opens the chest screen; the bag's hover label says it can be opened and taken; someone else's bag is not offered.
+func TestBagOpensAsAChestAndIsLabelled(t *testing.T) {
+	r, _ := chestBridge(t, behavior.Cell{X: 19, Y: 14})
+	hero := r.state.Life.Actor(playerActorID)
+	targets := &pb.PocLifeView{}
+	r.appendChestTargets(targets, hero, "ru")
+	var row *pb.PocContainerTarget
+	for _, t := range targets.Containers {
+		if t.Id == inv.ItemStore(chestBagID()) {
+			row = t
+		}
+	}
+	if row == nil || !row.Bag || !strings.Contains(row.Name, "сумк") && !strings.Contains(row.Name, "Сумк") && !strings.Contains(row.Name, "открыть") {
+		t.Fatalf("the bag's click target: %+v", row)
+	}
+	v := chestOpenBag(t, r)
+	box, carried := chestGroup(v, "chest"), chestGroup(v, "carried")
+	if box == nil || carried == nil || len(box.Rows) != 3 || v.Chest.TakeBag.Id != "dress_chest_take_bag" || v.Chest.TakeBag.Refusal != "" || v.Chest.TakeBag.WeightLine == "" || v.Chest.TakeBag.LoadLine == "" {
+		t.Fatalf("the bag as a chest: %+v %+v", box, v.Chest.TakeBag)
+	}
+	// a thing moves out of the bag like out of a crate
+	pancake := chestRowOf(box, "item.hub_food_pancake", r)
+	if result := chestMoveWire(t, r, r.client, "dress_chest_take", pancake); !result.Ok {
+		t.Fatal(result.Message)
+	}
+	// someone else's bag is not offered at all
+	r.chestClose()
+	b := chestBag(t, r)
+	b.Owner = "char.poc_hub_guard"
+	b.Revision++
+	r.state.Inventory.Items[b.ID] = b
+	if err := r.lifeCommand(&pb.PocLifeCommand{Action: "chest_open", Destination: inv.ItemStore(b.ID)}); err == nil || r.chest != "" {
+		t.Fatalf("someone else's bag opened: %v", err)
+	}
+	targets = &pb.PocLifeView{}
+	r.appendChestTargets(targets, hero, "ru")
+	for _, t2 := range targets.Containers {
+		if t2.Id == inv.ItemStore(b.ID) {
+			t.Fatal("someone else's bag is offered")
+		}
+	}
+}
+
+// Far from the bag it does not open; a step away closes it; a fight closes it.
+func TestBagClosesLikeACrate(t *testing.T) {
+	r, c := chestBridge(t, behavior.Cell{X: 19, Y: 14})
+	chestStand(r, behavior.Cell{X: 24, Y: 14})
+	if err := r.lifeCommand(&pb.PocLifeCommand{Action: "chest_open", Destination: inv.ItemStore(chestBagID())}); err == nil {
+		t.Fatal("the bag opened from afar")
+	}
+	chestStand(r, behavior.Cell{X: 19, Y: 14})
+	chestOpenBag(t, r)
+	chestStand(r, behavior.Cell{X: 24, Y: 14})
+	r.step()
+	if r.chest != "" || r.dressOpen(c) {
+		t.Fatalf("the bag stayed open after a walk away: %q", r.chest)
+	}
+}
+
+// «Взять сумку»: the bag with everything in it becomes the hero's; its whole weight counts at once; the contents did not move.
+func TestBagTakenWithItsContentsAndWeight(t *testing.T) {
+	r, c := chestBridge(t, behavior.Cell{X: 19, Y: 14})
+	v := chestOpenBag(t, r)
+	before := chestMass(r)
+	b := chestBag(t, r)
+	inside := chestBagContents(r)
+	var innerMass int64
+	for _, i := range r.state.Inventory.Items {
+		if i.Location.Store == inv.ItemStore(b.ID) {
+			innerMass += i.Quantity * r.world.Inventory.Definitions[i.Definition].Mass
+		}
+	}
+	bagMass := r.world.Inventory.Definitions[b.Definition].Mass
+	// the preview is the truth: the weight after it is the bag's own mass and everything in it
+	if v.Chest.TakeBag.MassG != before+bagMass+innerMass {
+		t.Fatalf("take-bag preview %d g, want %d (carried %d + bag %d + things %d)", v.Chest.TakeBag.MassG, before+bagMass+innerMass, before, bagMass, innerMass)
+	}
+	if result := chestTakeBag(t, r, c); !result.Ok {
+		t.Fatal(result.Message)
+	}
+	got := r.state.Inventory.Items[b.ID]
+	if got.Location.Kind != "store" || !r.carried(got) || got.Owner != playerActorID || got.Revision == b.Revision {
+		t.Fatalf("the bag after the take: %+v", got)
+	}
+	if after := chestMass(r); after != before+bagMass+innerMass {
+		t.Fatalf("carried %d g after the take, want %d", after, before+bagMass+innerMass)
+	}
+	now := chestBagContents(r)
+	for k, n := range inside {
+		if now[k] != n {
+			t.Fatalf("the bag's things %v after the take, before %v", now, inside)
+		}
+	}
+	if r.chest != "" {
+		t.Fatal("the chest stayed open on a bag that is carried now")
+	}
+	// it is no chest of the world while carried; the same row again is stale
+	if err := r.lifeCommand(&pb.PocLifeCommand{Action: "chest_open", Destination: inv.ItemStore(b.ID)}); err == nil {
+		t.Fatal("a carried bag opened as a chest of the world")
+	}
+	if err := r.state.Inventory.Validate(r.inventoryModelFor(true)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The server refuses a bag the hero cannot carry, before the click and on the wire.
+func TestBagTooHeavyIsRefused(t *testing.T) {
+	r, c := chestBridge(t, behavior.Cell{X: 19, Y: 14})
+	actor := inv.ActorStore(playerActorID)
+	stores := make(map[string]inv.Store, len(r.world.Inventory.Stores))
+	for k, v := range r.world.Inventory.Stores {
+		stores[k] = v
+	}
+	st := stores[actor]
+	st.Capacity.Mass = chestMass(r) + 500
+	stores[actor] = st
+	r.world.Inventory.Stores, r.canonicalWorld.Inventory.Stores = stores, stores
+	r.state.Inventory.Stores[actor] = st
+	v := chestOpenBag(t, r)
+	if v.Chest.TakeBag.Refusal == "" {
+		t.Fatalf("a bag over the limit is offered: %+v", v.Chest.TakeBag)
+	}
+	if result := chestTakeBag(t, r, c); result.Ok {
+		t.Fatal("a bag over the limit was taken")
+	}
+	if b := chestBag(t, r); b.Location.Kind != "ground" {
+		t.Fatalf("the refused bag moved: %+v", b)
+	}
+}
+
+// «Положить»: the carried bag goes on a free cell of floor at the hero's feet, with its things, and opens as a chest again there.
+func TestBagPutDownOnFreeFloorOpensAgain(t *testing.T) {
+	r, c := chestBridge(t, behavior.Cell{X: 19, Y: 14})
+	chestOpenBag(t, r)
+	if result := chestTakeBag(t, r, c); !result.Ok {
+		t.Fatal(result.Message)
+	}
+	inside := chestBagContents(r)
+	chestStand(r, behavior.Cell{X: 21, Y: 14})
+	if !r.chestFloorFree(point{21, 14}) {
+		t.Fatal("the cell (21,14) of the bridge is not free floor: the test needs it")
+	}
+	// the row of the carried bag offers «Положить» at this floor
+	r.inventoryCommand(c, &pb.PocInventoryCommand{Epoch: r.state.Epoch, Action: "dress_open"})
+	v := chestView(t, r, c)
+	var row *pb.PocDressRow
+	for _, g := range v.Groups {
+		for _, x := range g.Rows {
+			if x.Id == chestBagID() {
+				row = x
+			}
+		}
+	}
+	if row == nil {
+		t.Fatal("the carried bag is not on the item screen")
+	}
+	var down *pb.PocDressAction
+	for _, a := range row.Actions {
+		if a.Id == "dress_chest_putdown" {
+			down = a
+		}
+		if a.Id == "dress_drop" {
+			t.Fatal("a bag is dropped by the put-down rule only")
+		}
+	}
+	if down == nil || down.Refusal != "" || down.StowLine == "" || down.LoadLine == "" {
+		t.Fatalf("the put-down of the bag: %+v", down)
+	}
+	if result := chestPutDown(t, r, c, ""); !result.Ok {
+		t.Fatal(result.Message)
+	}
+	b := chestBag(t, r)
+	if b.Location.Kind != "ground" || b.Location.At != (inv.Cell{X: 21, Y: 14}) || b.Owner != playerActorID {
+		t.Fatalf("the bag after the put-down: %+v", b)
+	}
+	now := chestBagContents(r)
+	for k, n := range inside {
+		if now[k] != n {
+			t.Fatalf("the bag's things %v after the put-down, before %v", now, inside)
+		}
+	}
+	r.chestClose()
+	chestOpenBag(t, r)
+	if err := r.state.Inventory.Validate(r.inventoryModelFor(true)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A cell with a thing on it, a crate's cell and a wall are not free floor; the bag goes to the free cell next to the hero, or nowhere.
+func TestBagPutDownNeedsFreeFloor(t *testing.T) {
+	r, c := chestBridge(t, behavior.Cell{X: 19, Y: 14})
+	chestOpenBag(t, r)
+	if result := chestTakeBag(t, r, c); !result.Ok {
+		t.Fatal(result.Message)
+	}
+	// the crate's own cell is no floor
+	if r.chestFloorFree(point{19, 13}) {
+		t.Fatal("the hero's crate cell is free floor")
+	}
+	// a thing lying on the hero's cell: the bag goes next to it
+	chestStand(r, behavior.Cell{X: 19, Y: 14})
+	stone := inv.Item{ID: "test.floor.stone", Definition: "item.tool.whetstone", Owner: "", Origin: "test", Quantity: 1, Condition: 1000000,
+		Location: inv.Location{Kind: "ground", Level: "level.pilot_bridge", At: inv.Cell{X: 19, Y: 14}}}
+	r.state.Inventory.Items[stone.ID] = stone
+	if r.chestFloorFree(point{19, 14}) {
+		t.Fatal("a cell with a thing on it is free floor")
+	}
+	cell, ok := r.chestFloorCell()
+	if !ok || cell == (inv.Cell{X: 19, Y: 14}) || cell == (inv.Cell{X: 19, Y: 13}) {
+		t.Fatalf("the bag's cell: %v %t", cell, ok)
+	}
+	if result := chestPutDown(t, r, c, ""); !result.Ok {
+		t.Fatal(result.Message)
+	}
+	if b := chestBag(t, r); b.Location.Kind != "ground" || b.Location.At != cell {
+		t.Fatalf("the bag %+v, want the cell %v", b, cell)
+	}
+	// no free floor at all: every cell around the hero is taken, the put-down is refused with the reason and the bag stays in his hands
+	r.state.Inventory.Items[chestBagID()] = inv.Item{ID: chestBagID(), Definition: "item.industrial_bag", Owner: playerActorID, Origin: "test", Quantity: 1, Condition: 1000000,
+		Location: inv.Location{Kind: "store", Store: inv.ActorStore(playerActorID)}, Revision: 99}
+	for n, d := range []inv.Cell{{X: 19, Y: 14}, {X: 19, Y: 15}, {X: 20, Y: 14}, {X: 18, Y: 14}} {
+		r.state.Inventory.Items[fmt.Sprintf("test.floor.fill.%d", n)] = inv.Item{ID: fmt.Sprintf("test.floor.fill.%d", n), Definition: "item.tool.whetstone", Origin: "test", Quantity: 1,
+			Condition: 1000000, Location: inv.Location{Kind: "ground", Level: "level.pilot_bridge", At: d}}
+	}
+	if _, ok := r.chestFloorCell(); ok {
+		t.Fatal("a free cell was found among the taken ones")
+	}
+	if result := chestPutDown(t, r, c, ""); result.Ok || result.Message == "" {
+		t.Fatalf("the put-down on taken floor: %+v", result)
+	}
+	if got := r.state.Inventory.Items[chestBagID()]; got.Location.Kind != "store" {
+		t.Fatalf("the refused bag moved: %+v", got)
+	}
+}
+
+// A shelf place: the bag goes on a free place of a surface store within reach, opens from there, and is taken from there.
+func TestBagOnAShelfPlace(t *testing.T) {
+	r, c := chestBridge(t, behavior.Cell{X: 19, Y: 14})
+	chestOpenBag(t, r)
+	if result := chestTakeBag(t, r, c); !result.Ok {
+		t.Fatal(result.Message)
+	}
+	big := chestShelf(r, "shelf_big", behavior.Cell{X: 20, Y: 14}, 60000, 4)
+	small := chestShelf(r, "shelf_small", behavior.Cell{X: 18, Y: 14}, 6000, 4)
+	r.inventoryCommand(c, &pb.PocInventoryCommand{Epoch: r.state.Epoch, Action: "dress_open"})
+	v := chestView(t, r, c)
+	var stores []string
+	for _, g := range v.Groups {
+		for _, row := range g.Rows {
+			if row.Id == chestBagID() {
+				for _, a := range row.Actions {
+					if a.Id == "dress_chest_putdown" {
+						stores = append(stores, a.StoreId)
+					}
+				}
+			}
+		}
+	}
+	hasBig, hasSmall, hasFloor := false, false, false
+	for _, id := range stores {
+		hasBig, hasSmall, hasFloor = hasBig || id == big, hasSmall || id == small, hasFloor || id == ""
+	}
+	if !hasBig || hasSmall || !hasFloor {
+		t.Fatalf("the places offered: %v (the big shelf %s yes, the small %s no, the floor yes)", stores, big, small)
+	}
+	// the small place is refused on the wire as well: the bag is bigger than it
+	if result := chestPutDown(t, r, c, small); result.Ok {
+		t.Fatal("the bag went on a shelf smaller than it")
+	}
+	if result := chestPutDown(t, r, c, big); !result.Ok {
+		t.Fatal(result.Message)
+	}
+	b := chestBag(t, r)
+	if b.Location.Kind != "store" || b.Location.Store != big {
+		t.Fatalf("the bag after the shelf: %+v", b)
+	}
+	// from the shelf it opens as a chest again and is taken from there
+	chestOpenBag(t, r)
+	if result := chestTakeBag(t, r, c); !result.Ok {
+		t.Fatal(result.Message)
+	}
+	if got := r.state.Inventory.Items[chestBagID()]; !r.carried(got) {
+		t.Fatalf("the bag taken off the shelf: %+v", got)
+	}
+}
+
+// A bag is never put into itself, nor into a place smaller than it.
+func TestBagIsNeverPutIntoItselfOrASmallerPlace(t *testing.T) {
+	r, c := chestBridge(t, behavior.Cell{X: 19, Y: 14})
+	chestOpenBag(t, r)
+	if result := chestTakeBag(t, r, c); !result.Ok {
+		t.Fatal(result.Message)
+	}
+	b := chestBag(t, r)
+	model := r.inventoryModelFor(true)
+	// into its own store: a cycle, whatever the caller
+	s := r.state.Inventory
+	_, err := s.Execute(model, inv.Action{Actor: playerActorID, Kind: "put", Item: b.ID, Store: inv.ItemStore(b.ID), Quantity: 1, ExpectedRevision: b.Revision,
+		Sequence: s.Cursors[playerActorID].Sequence + 1}, func() inv.Access { a := r.actorAccess(playerActorID); return a }())
+	if err == nil {
+		t.Fatal("the model put a bag into itself")
+	}
+	if !r.chestInside(r.state.Inventory, r.state.Inventory.Stores[inv.ItemStore(b.ID)], b) {
+		t.Fatal("a bag's own store is not inside the bag")
+	}
+	if r.chestInside(r.state.Inventory, r.state.Inventory.Stores[chestID("hero_kit")], b) {
+		t.Fatal("the hero's crate is inside the bag")
+	}
+	// a small bag in the big one is fine, and the big one is then no place for the small one's own store
+	small := inv.Item{ID: "test.small.bag", Definition: "item.packet", Owner: playerActorID, Origin: "test", Quantity: 1, Condition: 1000000,
+		Location: inv.Location{Kind: "store", Store: inv.ItemStore(b.ID)}}
+	r.state.Inventory.Items[small.ID] = small
+	r.state.Inventory.Stores[inv.ItemStore(small.ID)] = inv.Store{ID: inv.ItemStore(small.ID), Name: "ui.screen.item.packet", Kind: "container", Anchor: inv.Anchor{Kind: "item", Item: small.ID},
+		Capacity: inv.Capacity{Mass: 9000000000000000, Volume: r.world.Inventory.Definitions["item.packet"].ContainerVolume, Stacks: r.world.Inventory.MaxItems}, Owner: playerActorID}
+	if err := r.state.Inventory.Validate(model); err != nil {
+		t.Fatal(err)
+	}
+	if !r.chestInside(r.state.Inventory, r.state.Inventory.Stores[inv.ItemStore(small.ID)], b) {
+		t.Fatal("the small bag's store, in the big bag, is not inside the big bag")
+	}
+	// the big bag into the small one's place: a cycle again, and a smaller place
+	s = r.state.Inventory
+	if _, err := s.Execute(model, inv.Action{Actor: playerActorID, Kind: "put", Item: b.ID, Store: inv.ItemStore(small.ID), Quantity: 1, ExpectedRevision: b.Revision,
+		Sequence: s.Cursors[playerActorID].Sequence + 1}, r.actorAccess(playerActorID)); err == nil {
+		t.Fatal("the model put a bag into the bag it holds")
+	}
+	// a place smaller than the bag, by the chest's wire: a small crate of the hero's, test data
+	tiny := chestID("tiny_box")
+	stores := make(map[string]inv.Store, len(r.world.Inventory.Stores)+1)
+	for k, v := range r.world.Inventory.Stores {
+		stores[k] = v
+	}
+	policy := *r.world.Inventory.Chest
+	policy.Containers = map[string]inv.ChestContainer{}
+	for k, v := range r.world.Inventory.Chest.Containers {
+		policy.Containers[k] = v
+	}
+	st := inv.Store{ID: tiny, Name: "ui.chest.hero_kit.name", Kind: "container", Anchor: inv.Anchor{Kind: "world", Level: "level.pilot_bridge", At: inv.Cell{X: 19, Y: 13}},
+		Capacity: inv.Capacity{Mass: 9000000000000000, Volume: 5000, Stacks: 4}, Owner: playerActorID}
+	stores[tiny] = st
+	policy.Containers[tiny] = inv.ChestContainer{}
+	r.world.Inventory.Stores, r.canonicalWorld.Inventory.Stores = stores, stores
+	r.world.Inventory.Chest, r.canonicalWorld.Inventory.Chest = &policy, &policy
+	r.state.Inventory.Stores[tiny] = st
+	v := chestOpen(t, r, "tiny_box")
+	row := chestRowOf(chestGroup(v, "carried"), "item.industrial_bag", r)
+	if row == nil {
+		t.Fatal("the carried bag is not in the hero's list")
+	}
+	if row.Actions[0].Refusal == "" {
+		t.Fatalf("a bag bigger than the crate is offered: %+v", row.Actions[0])
+	}
+	if result := chestMoveWire(t, r, c, "dress_chest_put", row); result.Ok {
+		t.Fatal("a bag went into a place smaller than it")
+	}
+	if got := r.state.Inventory.Items[b.ID]; got.Location.Store == tiny {
+		t.Fatal("the refused bag is in the small box")
+	}
+}
+
+// A bag in a crate is a thing: it goes in with its things, and comes out with them.
+func TestBagInsideACrateKeepsItsThings(t *testing.T) {
+	r, c := chestBridge(t, behavior.Cell{X: 19, Y: 14})
+	chestOpenBag(t, r)
+	if result := chestTakeBag(t, r, c); !result.Ok {
+		t.Fatal(result.Message)
+	}
+	inside := chestBagContents(r)
+	kit := chestID("hero_kit")
+	v := chestOpen(t, r, "hero_kit")
+	row := chestRowOf(chestGroup(v, "carried"), "item.industrial_bag", r)
+	if row == nil || row.Actions[0].Refusal != "" {
+		t.Fatalf("the carried bag in the crate's list: %+v", row)
+	}
+	if result := chestMoveWire(t, r, c, "dress_chest_put", row); !result.Ok {
+		t.Fatal(result.Message)
+	}
+	b := chestBag(t, r)
+	if b.Location.Store != kit {
+		t.Fatalf("the bag after the put: %+v", b)
+	}
+	now := chestBagContents(r)
+	for k, n := range inside {
+		if now[k] != n {
+			t.Fatalf("the bag's things %v in the crate, before %v", now, inside)
+		}
+	}
+	// a bag in a crate is no chest of its own in the world
+	r.chestClose()
+	if err := r.lifeCommand(&pb.PocLifeCommand{Action: "chest_open", Destination: inv.ItemStore(b.ID)}); err == nil {
+		t.Fatal("a bag in a crate opened as a chest of the world")
+	}
+	v = chestOpen(t, r, "hero_kit")
+	out := chestRowOf(chestGroup(v, "chest"), "item.industrial_bag", r)
+	if out == nil {
+		t.Fatal("the bag is not in the crate's list")
+	}
+	if result := chestMoveWire(t, r, c, "dress_chest_take", out); !result.Ok {
+		t.Fatal(result.Message)
+	}
+	if got := r.state.Inventory.Items[chestBagID()]; !r.carried(got) {
+		t.Fatalf("the bag taken out of the crate: %+v", got)
+	}
+}
+
+// ---- the save keeps crates and bags where they are and what is in them ----
+
+// A fixed crate: a thing put in is found after the save and the load; a thing taken out is gone after them.
+func TestSaveKeepsAFixedChestBothWays(t *testing.T) {
+	r, c := chestBridge(t, behavior.Cell{X: 19, Y: 14})
+	kit := chestID("hero_kit")
+	// the bag's pancake goes into the crate
+	chestOpenBag(t, r)
+	v := chestView(t, r, c)
+	pancake := chestRowOf(chestGroup(v, "chest"), "item.hub_food_pancake", r)
+	if result := chestMoveWire(t, r, c, "dress_chest_take", pancake); !result.Ok {
+		t.Fatal(result.Message)
+	}
+	r.chestClose()
+	v = chestOpen(t, r, "hero_kit")
+	carried := chestRowOf(chestGroup(v, "carried"), "item.hub_food_pancake", r)
+	if result := chestMoveWire(t, r, c, "dress_chest_put", carried); !result.Ok {
+		t.Fatal(result.Message)
+	}
+	if n := chestHolds(r, kit)["item.hub_food_pancake"]; n == 0 {
+		t.Fatal("the pancake is not in the crate")
+	}
+	cap := chestRowOf(chestGroup(chestView(t, r, c), "chest"), "item.knit_cap", r)
+	if result := chestMoveWire(t, r, c, "dress_chest_take", cap); !result.Ok {
+		t.Fatal(result.Message)
+	}
+	want := chestHolds(r, kit)
+	chestSaveLoad(t, r, "slot3")
+	got := chestHolds(r, kit)
+	if got["item.hub_food_pancake"] == 0 || got["item.knit_cap"] != 0 || len(got) != len(want) {
+		t.Fatalf("the crate after the load %v, before the save %v", got, want)
+	}
+	for k, n := range want {
+		if got[k] != n {
+			t.Fatalf("the crate after the load %v, before the save %v", got, want)
+		}
+	}
+	// and it still opens as a chest after the load, with the same things
+	chestStand(r, behavior.Cell{X: 19, Y: 14})
+	r.client = c
+	chestOpen(t, r, "hero_kit")
+}
+
+// A bag lying in the world: its place and its things are the same after the save and the load.
+func TestSaveKeepsABagInTheWorld(t *testing.T) {
+	r, c := chestBridge(t, behavior.Cell{X: 19, Y: 14})
+	before := chestBag(t, r)
+	inside := chestBagContents(r)
+	chestSaveLoad(t, r, "slot3")
+	after := chestBag(t, r)
+	if after.Location != before.Location || after.Owner != before.Owner || after.Condition != before.Condition {
+		t.Fatalf("the bag after the load %+v, before %+v", after, before)
+	}
+	now := chestBagContents(r)
+	if len(now) != len(inside) {
+		t.Fatalf("the bag's things after the load %v, before %v", now, inside)
+	}
+	for k, n := range inside {
+		if now[k] != n {
+			t.Fatalf("the bag's things after the load %v, before %v", now, inside)
+		}
+	}
+	r.client = c
+	chestStand(r, behavior.Cell{X: 19, Y: 14})
+	chestOpenBag(t, r)
+}
+
+// A bag put down elsewhere is found there after the save and the load, with its things, and opens as a chest.
+func TestSaveKeepsABagPutDownElsewhere(t *testing.T) {
+	r, c := chestBridge(t, behavior.Cell{X: 19, Y: 14})
+	chestOpenBag(t, r)
+	if result := chestTakeBag(t, r, c); !result.Ok {
+		t.Fatal(result.Message)
+	}
+	chestStand(r, behavior.Cell{X: 21, Y: 14})
+	if !r.chestFloorFree(point{21, 14}) {
+		t.Fatal("the cell (21,14) is not free floor on this bridge: the test needs it")
+	}
+	if result := chestPutDown(t, r, c, ""); !result.Ok {
+		t.Fatal(result.Message)
+	}
+	inside := chestBagContents(r)
+	at := chestBag(t, r).Location
+	chestSaveLoad(t, r, "slot3")
+	b := chestBag(t, r)
+	if b.Location != at || b.Location.At != (inv.Cell{X: 21, Y: 14}) {
+		t.Fatalf("the bag after the load %+v, put down at %+v", b, at)
+	}
+	for k, n := range inside {
+		if chestBagContents(r)[k] != n {
+			t.Fatalf("the bag's things after the load %v, before %v", chestBagContents(r), inside)
+		}
+	}
+	r.client = c
+	chestStand(r, behavior.Cell{X: 21, Y: 14})
+	chestOpenBag(t, r)
+}
+
+// A bag in a crate and a bag carried by the hero: both come back with their things.
+func TestSaveKeepsABagInACrateAndABagCarried(t *testing.T) {
+	r, c := chestBridge(t, behavior.Cell{X: 19, Y: 14})
+	chestOpenBag(t, r)
+	if result := chestTakeBag(t, r, c); !result.Ok {
+		t.Fatal(result.Message)
+	}
+	inside := chestBagContents(r)
+	mass := chestMass(r)
+	chestSaveLoad(t, r, "slot3")
+	if b := chestBag(t, r); !r.carried(b) || chestMass(r) != mass {
+		t.Fatalf("the carried bag after the load: %+v, carried %d g, was %d g", b, chestMass(r), mass)
+	}
+	for k, n := range inside {
+		if chestBagContents(r)[k] != n {
+			t.Fatalf("the carried bag's things after the load %v, before %v", chestBagContents(r), inside)
+		}
+	}
+	r.client = c
+	chestStand(r, behavior.Cell{X: 19, Y: 14})
+	v := chestOpen(t, r, "hero_kit")
+	row := chestRowOf(chestGroup(v, "carried"), "item.industrial_bag", r)
+	if result := chestMoveWire(t, r, c, "dress_chest_put", row); !result.Ok {
+		t.Fatal(result.Message)
+	}
+	kit := chestID("hero_kit")
+	chestSaveLoad(t, r, "slot3")
+	if b := chestBag(t, r); b.Location.Store != kit {
+		t.Fatalf("the bag in the crate after the load: %+v", b)
+	}
+	for k, n := range inside {
+		if chestBagContents(r)[k] != n {
+			t.Fatalf("the crate's bag's things after the load %v, before %v", chestBagContents(r), inside)
+		}
+	}
+	if err := r.state.Inventory.Validate(r.inventoryModelFor(true)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A save of the build before the bags (no bag in the world, no bag store) still loads: the bags are new stock of a new game only.
+func TestSaveBeforeTheBagsStillLoads(t *testing.T) {
+	r, _ := chestBridge(t, behavior.Cell{X: 19, Y: 14})
+	id := chestBagID()
+	for k, i := range r.state.Inventory.Items {
+		if i.Location.Store == inv.ItemStore(id) {
+			delete(r.state.Inventory.Items, k)
+		}
+	}
+	delete(r.state.Inventory.Items, id)
+	delete(r.state.Inventory.Stores, inv.ItemStore(id))
+	chestSaveLoad(t, r, "slot3")
+	if _, ok := r.state.Inventory.Items[id]; ok {
+		t.Fatal("a bag appeared in a save made before the bags")
+	}
+	if len(chestHolds(r, chestID("hero_kit"))) == 0 {
+		t.Fatal("the crate is empty after the load of the older save")
+	}
+}

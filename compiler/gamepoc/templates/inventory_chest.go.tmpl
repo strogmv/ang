@@ -37,6 +37,9 @@ func (r *Runtime) chestNear(a inv.Anchor) bool {
 // Someone else's is not offered: taking without asking is theft, a topic of its own.
 func (r *Runtime) chestOffered(st inv.Store) bool {
 	p := r.world.Inventory.Chest
+	if p != nil && st.Kind == "container" && st.Anchor.Kind == "item" {
+		return r.chestBagOffered(st)
+	}
 	if p == nil || st.Kind != "container" || st.Anchor.Kind != "world" || st.Anchor.Level != r.currentLevel() {
 		return false
 	}
@@ -44,6 +47,61 @@ func (r *Runtime) chestOffered(st inv.Store) bool {
 		return false
 	}
 	switch st.Owner {
+	case "":
+		return p.FreeOpens
+	case playerActorID:
+		return p.OwnOpens
+	}
+	return false
+}
+
+// A portable chest (a bag): a container item that lies in the world, on the floor or directly on a shelf of its level. It is
+// the hero's own or nobody's, like a crate; a bag in a crate, in another bag or in someone's hands is not a chest of the world
+// (it is taken out of its place as a thing, and the contents go with it).
+func (r *Runtime) chestBagAnchor(b inv.Item) (inv.Anchor, bool) {
+	switch b.Location.Kind {
+	case "ground":
+		return inv.Anchor{Kind: "world", Level: b.Location.Level, At: b.Location.At}, true
+	case "store":
+		if st, ok := r.state.Inventory.Stores[b.Location.Store]; ok && st.Kind == "surface" && st.Anchor.Kind == "world" {
+			return st.Anchor, true
+		}
+	}
+	return inv.Anchor{}, false
+}
+
+// chestBagItem: the bag a container store belongs to.
+func (r *Runtime) chestBagItem(st inv.Store) (inv.Item, bool) {
+	if st.Anchor.Kind != "item" {
+		return inv.Item{}, false
+	}
+	b, ok := r.state.Inventory.Items[st.Anchor.Item]
+	return b, ok
+}
+
+// chestRoot: where the container stands in the world: its own cell, or the cell its bag lies at.
+func (r *Runtime) chestRoot(st inv.Store) (inv.Anchor, bool) {
+	if st.Anchor.Kind != "item" {
+		return st.Anchor, true
+	}
+	b, ok := r.chestBagItem(st)
+	if !ok {
+		return inv.Anchor{}, false
+	}
+	return r.chestBagAnchor(b)
+}
+
+func (r *Runtime) chestBagOffered(st inv.Store) bool {
+	p := r.world.Inventory.Chest
+	b, ok := r.chestBagItem(st)
+	if !ok || !p.Bag.Open || b.Hidden || r.world.Inventory.Definitions[b.Definition].ContainerVolume < 1 {
+		return false
+	}
+	root, ok := r.chestBagAnchor(b)
+	if !ok || root.Level != r.currentLevel() {
+		return false
+	}
+	switch b.Owner {
 	case "":
 		return p.FreeOpens
 	case playerActorID:
@@ -76,6 +134,16 @@ func (r *Runtime) chestStores() []inv.Store {
 			out = append(out, st)
 		}
 	}
+	if r.world.Inventory.Chest.Bag.Open {
+		var bags []inv.Store
+		for _, st := range r.state.Inventory.Stores {
+			if st.Anchor.Kind == "item" && st.Kind == "container" && r.chestOffered(st) {
+				bags = append(bags, st)
+			}
+		}
+		sort.Slice(bags, func(a, b int) bool { return bags[a].ID < bags[b].ID })
+		out = append(out, bags...)
+	}
 	return out
 }
 
@@ -88,7 +156,7 @@ func (r *Runtime) chestOpenCommand(id string) error {
 	if !ok || !r.chestOffered(st) {
 		return textError{Key: dressText + "chest_err_closed"}
 	}
-	if !r.chestNear(st.Anchor) {
+	if root, ok := r.chestRoot(st); !ok || !r.chestNear(root) {
 		return textError{Key: dressText + "chest_err_far"}
 	}
 	r.chestNote = ""
@@ -128,8 +196,9 @@ func (r *Runtime) chestUpkeep() {
 		return
 	}
 	st, ok := r.state.Inventory.Stores[r.chest]
-	if !ok || !r.state.Active || !r.state.Life.Enabled || r.heroInCombat() || r.openStore != r.chest || !r.chestOffered(st) || st.Locked ||
-		!r.chestNear(st.Anchor) || !r.dressOpen(r.client) {
+	root, rooted := r.chestRoot(st)
+	if !ok || !rooted || !r.state.Active || !r.state.Life.Enabled || r.heroInCombat() || r.openStore != r.chest || !r.chestOffered(st) || st.Locked ||
+		!r.chestNear(root) || !r.dressOpen(r.client) {
 		r.chestClose()
 	}
 }
@@ -144,10 +213,17 @@ func (r *Runtime) appendChestTargets(view *pb.PocLifeView, hero *behavior.LifeAc
 		return
 	}
 	for _, st := range r.chestStores() {
-		if st.Anchor.Level != hero.Level {
+		root, ok := r.chestRoot(st)
+		if !ok || root.Level != hero.Level {
 			continue
 		}
-		view.Containers = append(view.Containers, &pb.PocContainerTarget{Id: st.ID, Name: r.chestLabel(locale, st), Locked: st.Locked})
+		target := &pb.PocContainerTarget{Id: st.ID, Name: r.chestLabel(locale, st), Locked: st.Locked}
+		if st.Anchor.Kind == "item" {
+			// a bag lying in the world: the hover label says it can be opened and taken
+			target.Bag = true
+			target.Name = fmt.Sprintf(r.localText(locale, "ui.chest.bag_hover", "%s"), target.Name)
+		}
+		view.Containers = append(view.Containers, target)
 	}
 }
 
@@ -160,9 +236,13 @@ func (r *Runtime) chestReach(msg *pb.PocGameState) {
 		if !ok {
 			continue
 		}
-		at := behavior.Cell{X: st.Anchor.At.X, Y: st.Anchor.At.Y}
+		root, ok := r.chestRoot(st)
+		if !ok {
+			continue
+		}
+		at := behavior.Cell{X: root.At.X, Y: root.At.Y}
 		row.Access = r.screenAccess(msg, at, r.screenReachCells(at, r.world.Inventory.Actions.ReachCells))
-		row.Access.Reachable = r.chestNear(st.Anchor)
+		row.Access.Reachable = r.chestNear(root)
 	}
 }
 
@@ -191,6 +271,15 @@ func (r *Runtime) chestMove(kind string, i inv.Item, quantity int64, sequence ui
 	case "put":
 		if !r.carried(i) || dressWorn(i) || r.dressGroup(s, i) == "worn" || access.Pack == inv.ItemStore(i.ID) {
 			return a, access, "item_changed"
+		}
+		// a bag is never put into itself (nor into what lies in it), and never into a place smaller than it
+		if d := r.world.Inventory.Definitions[i.Definition]; d.ContainerVolume > 0 {
+			if r.chestInside(s, st, i) {
+				return a, access, "chest_err_self"
+			}
+			if d.Volume > st.Capacity.Volume {
+				return a, access, "chest_err_bag_size"
+			}
 		}
 		a.Store = st.ID
 	default:
@@ -392,11 +481,19 @@ func (r *Runtime) appendChest(d *pb.PocDressView, locale string, before dressEff
 	st := s.Stores[r.chest]
 	d.ChestOpen = true
 	view := &pb.PocChestView{Id: r.chest, Label: r.chestLabel(locale, st), Revision: s.Revision}
+	if b, isBag := r.chestBagItem(st); isBag && r.world.Inventory.Chest.Bag.Take {
+		view.Bag = true
+		view.TakeBag = r.chestTakeBagView(locale, b, before)
+	}
 	if r.chestNote != "" {
 		view.Message = r.dressText(locale, r.chestNote)
 	}
 	vol, stacks := dressFreeSpace(s, r.world.Inventory, r.chest)
 	view.FreeLine = fmt.Sprintf(r.dressText(locale, "chest_free"), float64(vol)/1000, stacks)
+	if stacks >= 1000 {
+		// a store with no stack limit (a bag): only the room in litres is told
+		view.FreeLine = fmt.Sprintf(r.dressText(locale, "chest_free_volume"), float64(vol)/1000)
+	}
 	box := &pb.PocDressGroup{Id: "chest", Label: view.Label, CapacityLine: view.FreeLine}
 	for _, i := range r.chestContents(locale) {
 		box.Rows = append(box.Rows, r.chestRow(locale, i, "take", before, view.Label))
@@ -479,6 +576,27 @@ func (r *Runtime) chestCommand(c *connection, q *pb.PocInventoryCommand, tag str
 		done("")
 		return
 	}
+	if q.Action == "dress_chest_take_bag" {
+		b, isBag := r.chestBagItem(s.Stores[r.chest])
+		if !isBag || q.ExpectedRevision != s.Revision {
+			say("item_changed")
+			return
+		}
+		a, access, reason := r.chestBagMove(b, q.Sequence)
+		if reason != "" {
+			say(reason)
+			return
+		}
+		a.RequestTag = tag
+		if _, err := r.state.Inventory.Execute(model, a, access); err != nil {
+			say(r.chestRefusal("take", err))
+			return
+		}
+		// the bag is the hero's now, with everything in it: it is no chest of the world any more
+		done(b.ID)
+		r.chestClose()
+		return
+	}
 	kind := strings.TrimPrefix(q.Action, "dress_chest_")
 	if kind != "take" && kind != "put" {
 		say("bad_command")
@@ -527,4 +645,282 @@ func (r *Runtime) chestNeeded(i inv.Item) bool {
 		}
 	}
 	return false
+}
+
+// chestInside: whether the store is the item's own store or lies somewhere inside it (a bag put into itself, or into a bag it
+// holds, would be a cycle).
+func (r *Runtime) chestInside(s inv.State, st inv.Store, i inv.Item) bool {
+	own := inv.ItemStore(i.ID)
+	for depth := 0; depth <= r.world.Inventory.MaxDepth; depth++ {
+		if st.ID == own {
+			return true
+		}
+		if st.Anchor.Kind != "item" {
+			return false
+		}
+		parent, ok := s.Items[st.Anchor.Item]
+		if !ok || parent.Location.Kind != "store" {
+			return false
+		}
+		if st, ok = s.Stores[parent.Location.Store]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func (r *Runtime) chestBag(i inv.Item) bool {
+	return r.world.Inventory.Chest != nil && r.world.Inventory.Definitions[i.Definition].ContainerVolume > 0
+}
+
+// chestBagMove: the hero takes the bag lying in the world, with its things: one «take» of the inventory model (its things are in
+// its own store and travel with it; its whole weight counts against him at once). It returns the action, the access and the
+// first refusal that does not depend on the room.
+func (r *Runtime) chestBagMove(b inv.Item, sequence uint64) (inv.Action, inv.Access, string) {
+	s := r.state.Inventory
+	a := inv.Action{Actor: playerActorID, Kind: "take", Item: b.ID, Quantity: 1, ExpectedRevision: b.Revision, Sequence: sequence}
+	access := r.actorAccess(playerActorID)
+	access.Pack = r.dressPack(s)
+	if access.Pack == inv.ItemStore(b.ID) {
+		access.Pack = ""
+	}
+	p := r.world.Inventory.Chest
+	if p == nil || !p.Bag.Take || r.chest == "" || b.ID == "" || b.Quantity != 1 {
+		return a, access, "chest_err_closed"
+	}
+	if _, ok := r.chestBagAnchor(b); !ok || b.Hidden || r.state.Paused || access.Reach == nil || r.heroInCombat() {
+		return a, access, "item_changed"
+	}
+	if b.Owner != "" && b.Owner != playerActorID {
+		return a, access, "chest_err_foreign"
+	}
+	if s.Reserved(r.inventoryModelFor(r.state.Life.Enabled), b.ID) {
+		return a, access, "reserved"
+	}
+	return a, access, ""
+}
+
+// chestTakeBagView: the preview of «Взять сумку»: where the bag goes and what the hero carries after it (the whole weight).
+func (r *Runtime) chestTakeBagView(locale string, b inv.Item, before dressEffects) *pb.PocDressAction {
+	s := r.state.Inventory
+	v := &pb.PocDressAction{Id: "dress_chest_take_bag", Label: r.dressText(locale, "chest_take_bag"), ApCost: int32(r.chestAP("take"))}
+	a, access, reason := r.chestBagMove(b, s.Cursors[playerActorID].Sequence+1)
+	trial := s
+	if reason == "" {
+		if _, err := trial.Execute(r.inventoryModelFor(r.state.Life.Enabled), a, access); err != nil {
+			reason = r.chestRefusal("take", err)
+		}
+	}
+	limit := float64(r.world.Inventory.Stores[inv.ActorStore(playerActorID)].Capacity.Mass) / 1000
+	effect := before
+	switch reason {
+	case "":
+		effect = r.dressEffects(trial, inv.Item{})
+		v.LoadLine = fmt.Sprintf(r.dressText(locale, "load_delta"), float64(before.mass)/1000, float64(effect.mass)/1000, limit)
+		if pack := r.dressPack(s); pack != "" {
+			vb, _ := dressFreeSpace(s, r.world.Inventory, pack)
+			va, _ := dressFreeSpace(trial, r.world.Inventory, pack)
+			v.SpaceLine = fmt.Sprintf(r.dressText(locale, "free_volume"), float64(vb)/1000, float64(va)/1000)
+		}
+	case "chest_err_overweight":
+		v.Refusal = r.dressText(locale, reason)
+		v.LoadLine = fmt.Sprintf(r.dressText(locale, "load_limit"), float64(before.mass)/1000, limit)
+	default:
+		v.Refusal = r.dressText(locale, reason)
+	}
+	v.WeightLine = r.dressWeight(locale, effect)
+	v.MassG, v.NoisePermille = effect.mass, int32(effect.noise)
+	return v
+}
+
+// A place a carried bag may be put down: the floor at the hero's feet (store ""), or a shelf place of a surface store.
+type chestDown struct {
+	store string
+	cell  inv.Cell
+	label string
+	// why: the refusal that makes the place unusable (the first of them is told when there is no place at all)
+	why string
+}
+
+// chestFloorFree: a cell of floor a thing may be put on: open floor of the level (no wall, no crate or shelf standing on it) with
+// room for one more thing by the policy (bag.floor_things_per_cell).
+func (r *Runtime) chestFloorFree(at point) bool {
+	terrain := r.currentTerrain()
+	if at.Y < 0 || at.Y >= len(terrain) || at.X < 0 || at.X >= len(terrain[at.Y]) || !r.world.Life.Walkable[string(terrain[at.Y][at.X])] {
+		return false
+	}
+	level := r.currentLevel()
+	s := r.state.Inventory
+	for _, st := range s.Stores {
+		if st.Anchor.Kind == "world" && st.Anchor.Level == level && st.Anchor.At.X == at.X && st.Anchor.At.Y == at.Y {
+			return false
+		}
+	}
+	lying := 0
+	for _, i := range s.Items {
+		if i.Location.Kind == "ground" && i.Location.Level == level && i.Location.At.X == at.X && i.Location.At.Y == at.Y {
+			lying++
+		}
+	}
+	return lying < r.world.Inventory.Chest.Bag.FloorThings
+}
+
+// chestFloorCell: the cell of floor a bag is put on: where the hero stands when it is free, else the free cell next to him (in
+// sight), by the order of the sides.
+func (r *Runtime) chestFloorCell() (inv.Cell, bool) {
+	at := r.state.Player
+	if r.state.Life.Enabled {
+		if hero := r.state.Life.Actor(playerActorID); hero != nil {
+			at = point{hero.Position.X, hero.Position.Y}
+		}
+	}
+	for _, d := range []point{{0, 0}, {0, 1}, {1, 0}, {0, -1}, {-1, 0}} {
+		c := point{at.X + d.X, at.Y + d.Y}
+		if (d == point{} || r.sceneVisible(cell(at), cell(c))) && r.chestFloorFree(c) {
+			return inv.Cell{X: c.X, Y: c.Y}, true
+		}
+	}
+	return inv.Cell{}, false
+}
+
+// chestDownPlaces: where the carried bag may be put down now: the floor first, then each shelf place within reach that has room
+// for it. A shelf is a world store of the kind "surface", not locked, the hero's or nobody's.
+func (r *Runtime) chestDownPlaces(locale string, b inv.Item) []chestDown {
+	p := r.world.Inventory.Chest
+	var out []chestDown
+	if p == nil || !r.chestBag(b) || !r.carried(b) || dressWorn(b) || b.Quantity != 1 || r.heroInCombat() || r.state.Paused {
+		return out
+	}
+	s := r.state.Inventory
+	if p.Bag.Floor {
+		if cell, ok := r.chestFloorCell(); ok {
+			out = append(out, chestDown{cell: cell, label: r.dressText(locale, "chest_bag_floor")})
+		}
+	}
+	if p.Bag.Shelf {
+		var shelves []inv.Store
+		for _, st := range s.Stores {
+			if st.Kind == "surface" && st.Anchor.Kind == "world" && !st.Locked && (st.Owner == "" || st.Owner == playerActorID) && r.chestNear(st.Anchor) {
+				shelves = append(shelves, st)
+			}
+		}
+		sort.Slice(shelves, func(a, c int) bool { return shelves[a].ID < shelves[c].ID })
+		d := r.world.Inventory.Definitions[b.Definition]
+		for _, st := range shelves {
+			if r.chestInside(s, st, b) || d.Volume > st.Capacity.Volume {
+				continue
+			}
+			if volume, stacks := dressFreeSpace(s, r.world.Inventory, st.ID); volume >= d.Volume && stacks >= 1 {
+				out = append(out, chestDown{store: st.ID, label: fmt.Sprintf(r.dressText(locale, "chest_bag_shelf"), r.localText(locale, st.Name, st.Name))})
+			}
+		}
+	}
+	return out
+}
+
+// chestDownAction: the inventory action that puts the bag down at the place.
+func (r *Runtime) chestDownAction(b inv.Item, place chestDown, sequence uint64) (inv.Action, inv.Access) {
+	a := inv.Action{Actor: playerActorID, Kind: "drop", Item: b.ID, Quantity: 1, ExpectedRevision: b.Revision, Sequence: sequence}
+	access := r.actorAccess(playerActorID)
+	access.Pack = r.dressPack(r.state.Inventory)
+	if place.store != "" {
+		a.Kind, a.Store = "put", place.store
+	} else {
+		access.At = place.cell
+	}
+	return a, access
+}
+
+// chestDownRefusal: why no place takes the bag, said in the hero's words.
+func (r *Runtime) chestDownRefusal(b inv.Item) string {
+	p := r.world.Inventory.Chest
+	switch {
+	case p == nil || !p.Bag.Floor && !p.Bag.Shelf:
+		return "unavailable"
+	case r.world.Inventory.Definitions[b.Definition].ContainerVolume < 1 || !r.carried(b) || dressWorn(b):
+		return "item_changed"
+	case r.state.Inventory.Reserved(r.inventoryModelFor(r.state.Life.Enabled), b.ID):
+		return "reserved"
+	}
+	return "chest_err_no_floor"
+}
+
+// appendChestDownActions: on the row of a carried bag, one «Положить» for each place it may go, with where it goes and what the hero
+// carries after (the bag and its things leave him whole).
+func (r *Runtime) appendChestDownActions(locale string, row *pb.PocDressRow, b inv.Item, before dressEffects) {
+	s := r.state.Inventory
+	places := r.chestDownPlaces(locale, b)
+	limit := float64(r.world.Inventory.Stores[inv.ActorStore(playerActorID)].Capacity.Mass) / 1000
+	if len(places) == 0 {
+		row.Actions = append(row.Actions, &pb.PocDressAction{Id: "dress_chest_putdown", Label: r.dressText(locale, "chest_put_down"),
+			Refusal: r.dressText(locale, r.chestDownRefusal(b))})
+		return
+	}
+	for _, place := range places {
+		v := &pb.PocDressAction{Id: "dress_chest_putdown", Label: r.dressText(locale, "chest_put_down"), StoreId: place.store, StowLine: place.label}
+		a, access := r.chestDownAction(b, place, s.Cursors[playerActorID].Sequence+1)
+		trial := s
+		effect := before
+		if _, err := trial.Execute(r.inventoryModelFor(r.state.Life.Enabled), a, access); err != nil {
+			v.Refusal = r.dressText(locale, r.chestDownError(err))
+		} else {
+			effect = r.dressEffects(trial, inv.Item{})
+			v.LoadLine = fmt.Sprintf(r.dressText(locale, "load_delta"), float64(before.mass)/1000, float64(effect.mass)/1000, limit)
+		}
+		v.WeightLine = r.dressWeight(locale, effect)
+		v.MassG, v.NoisePermille = effect.mass, int32(effect.noise)
+		row.Actions = append(row.Actions, v)
+	}
+}
+
+func (r *Runtime) chestDownError(err error) string {
+	switch {
+	case strings.Contains(err.Error(), "capacity"):
+		return "chest_err_full"
+	case strings.Contains(err.Error(), "cycle"):
+		return "chest_err_self"
+	case strings.Contains(err.Error(), "reserv"):
+		return "reserved"
+	case strings.Contains(err.Error(), "locked"):
+		return "chest_err_locked"
+	}
+	return "unavailable"
+}
+
+// chestPutDownCommand: dress_chest_putdown: the carried bag, with everything in it, goes to the floor at the hero's feet (no store)
+// or to the shelf place the command names. The bag then lies in the world, opens as a chest again and is saved where it lies.
+func (r *Runtime) chestPutDownCommand(c *connection, q *pb.PocInventoryCommand, tag string, result *pb.PocInventoryResult) {
+	say := func(key string) { result.Message = r.dressText(c.locale, key) }
+	s := r.state.Inventory
+	b := s.Items[q.ItemId]
+	if b.ID == "" || b.Revision != q.ExpectedRevision || b.Quantity != q.Quantity || !r.chestBag(b) {
+		say("item_changed")
+		return
+	}
+	var place *chestDown
+	places := r.chestDownPlaces(c.locale, b)
+	for n := range places {
+		if places[n].store == q.StoreId {
+			place = &places[n]
+			break
+		}
+	}
+	if place == nil {
+		say(r.chestDownRefusal(b))
+		return
+	}
+	a, access := r.chestDownAction(b, *place, q.Sequence)
+	a.RequestTag = tag
+	if s.Reserved(r.inventoryModelFor(r.state.Life.Enabled), b.ID) || r.combatLoadedContainer(s, b) {
+		say("reserved")
+		return
+	}
+	if _, err := r.state.Inventory.Execute(r.inventoryModelFor(r.state.Life.Enabled), a, access); err != nil {
+		say(r.chestDownError(err))
+		return
+	}
+	r.checkLifeEquipment()
+	r.advanceChipHudSlots()
+	result.Ok = true
+	say("done")
 }
