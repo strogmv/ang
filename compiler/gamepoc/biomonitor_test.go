@@ -36,7 +36,7 @@ func TestBiomonitorTableAcceptedAndProjected(t *testing.T) {
 		t.Fatalf("client table:\n got %s\nwant %s", raw, want)
 	}
 	// Who is shown: only people bound to a look with a biomonitor row, sorted.
-	a := Art{Looks: map[string]Look{"look.a": {Biomonitor: &LookBiomonitor{Surface: "glow_health"}}, "look.b": {}},
+	a := Art{Looks: map[string]PeopleLook{"look.a": {Biomonitor: true}, "look.b": {}},
 		PersonLooks: map[string]string{"char.z": "look.a", "char.b": "look.b", "char.a": "look.a"}}
 	if got := strings.Join(biomonitorWearers(a), ","); got != "char.a,char.z" {
 		t.Fatalf("wearers %s", got)

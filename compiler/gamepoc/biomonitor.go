@@ -168,7 +168,7 @@ func (c *BiomonitorCatalog) validate() error {
 func biomonitorWearers(a Art) []string {
 	out := []string{}
 	for id, look := range a.PersonLooks {
-		if l, ok := a.Looks[look]; ok && l.Biomonitor != nil {
+		if l, ok := a.Looks[look]; ok && l.Biomonitor {
 			out = append(out, id)
 		}
 	}

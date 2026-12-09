@@ -236,32 +236,19 @@ type Art struct {
 	Painted    []PaintedScene     `json:"painted"`
 	Camera     PresentationCamera `json:"camera"`
 	Characters CharacterArt       `json:"characters"`
-	// 3D looks of people (looks.go): the model, its record and its glowing surfaces; who wears which.
-	Looks       map[string]Look   `json:"looks"`
-	PersonLooks map[string]string `json:"person_looks"`
-	// The crowd (looks.go, market people v1): a population look (the `look` of a visitor kind) -> its 3D look and the
-	// colourways its wearers are drawn in, with their shares.
-	PopulationLooks map[string]PopulationLook `json:"population_looks"`
-	// Body shapes of persons who wear their own look (looks_shapes.go, characters v1 job 05): person -> {blend shape of his
-	// look's model: 0..1} — one set of clothes on many bodies.
-	PersonShapes map[string]map[string]float64 `json:"person_shapes,omitempty"`
-	// People of the world drawn as wearers of a population look by one general rule in CUE (looks_parts.go, market people v1
-	// part B: the traders by caste, body and age): person -> the population look and his age.
+	// The people (people_looks.go, merge lane B): the bodies of the bench, the looks of named people, the rules of crowds, and who wears what.
+	PeopleBodies      map[string]PeopleBody       `json:"people_bodies"`
+	Looks             map[string]PeopleLook       `json:"looks"`
+	PeopleRules       map[string]PeopleRule       `json:"people_rules"`
+	PersonLooks       map[string]string           `json:"person_looks"`
 	PersonPopulations map[string]PersonPopulation `json:"person_populations"`
-	// The painted people test (looks_painttest.go): which people are drawn in which version (now, sprite, painted3d).
-	PaintTest *PaintTest `json:"paint_test,omitempty"`
-	// What age adds to a look's posture (looks_motion.go): bands from an age up, the highest reached counts.
+	// What age adds to a person's posture (looks_motion.go): bands from an age up, the highest reached counts.
 	PostureAge []LookPostureAge `json:"posture_age,omitempty"`
-	// The chest's breathing over the idles and stances of every look (looks_motion.go): one rule, no per-look numbers.
-	Breathing *Breathing `json:"breathing,omitempty"`
-	// The clothing system v1 (wardrobe.go): base bodies and items checked against the wardrobe build's record; outfit rules
-	// (the crowd's kinds and the people of the world by a general rule) and people's own outfits.
-	Wardrobe      *Wardrobe               `json:"wardrobe,omitempty"`
-	OutfitRules   map[string]OutfitRule   `json:"outfit_rules,omitempty"`
-	PersonOutfits map[string]PersonOutfit `json:"person_outfits,omitempty"`
-	Tile          struct{ W, H int }      `json:"tile"`
-	Palette       map[string]string       `json:"palette"`
-	Sprites       map[string]ArtSprite    `json:"sprites"`
+	// The chest's breathing over the idles of every person (looks_motion.go): one rule, no per-look numbers.
+	Breathing *Breathing           `json:"breathing,omitempty"`
+	Tile      struct{ W, H int }   `json:"tile"`
+	Palette   map[string]string    `json:"palette"`
+	Sprites   map[string]ArtSprite `json:"sprites"`
 }
 
 // LoadingScreen is a full-screen picture shown while the server answers a new game or load request (world.loading).
@@ -1060,31 +1047,9 @@ func readCompiled(project string) (Compiled, *normalizer.GRPCDef, error) {
 	if out.Biomonitor, err = readBiomonitor(world); err != nil {
 		return out, nil, err
 	}
-	if err := checkLooks(filepath.Dir(project), out.Art, func(id string) bool {
+	if err := checkPeople(out.Art, func(id string) bool {
 		return world.LookupPath(cue.MakePath(cue.Str("persons"), cue.Str(id))).Exists()
-	}, out.TurretWatch, out.Biomonitor); err != nil {
-		return out, nil, err
-	}
-	if err := checkPopulationLooks(out.Art, out.Visitors); err != nil {
-		return out, nil, err
-	}
-	ww, err := readWardrobeWorld(world, out.Clothing.Garments)
-	if err != nil {
-		return out, nil, err
-	}
-	if err := checkWardrobe(filepath.Dir(project), out.Art, func(id string) bool {
-		return world.LookupPath(cue.MakePath(cue.Str("persons"), cue.Str(id))).Exists()
-	}, ww); err != nil {
-		return out, nil, err
-	}
-	if err := checkPersonPopulations(out.Art, func(id string) bool {
-		return world.LookupPath(cue.MakePath(cue.Str("persons"), cue.Str(id))).Exists()
-	}); err != nil {
-		return out, nil, err
-	}
-	if err := checkPaintTest(out.Art, func(id string) bool {
-		return world.LookupPath(cue.MakePath(cue.Str("persons"), cue.Str(id))).Exists()
-	}); err != nil {
+	}, out.Visitors); err != nil {
 		return out, nil, err
 	}
 	if cards := world.LookupPath(cue.ParsePath("character_cards")); cards.Exists() {

@@ -33,7 +33,9 @@ type PeopleSkeleton struct {
 
 type PeopleSkeletonCaps struct {
 	HeroNear int `json:"hero_near"`
-	Crowd    int `json:"crowd"`
+	// NPCNear: the near people with a swapped head, hair and hard hat (the body without a head, a bust, hair or a hard hat, the hands).
+	NPCNear int `json:"npc_near"`
+	Crowd   int `json:"crowd"`
 }
 
 type PeopleSkeletonSpeeds struct {
@@ -139,8 +141,8 @@ func checkPeopleSkeleton(s PeopleSkeleton) error {
 	if len(s.Sockets) == 0 {
 		return fmt.Errorf("sockets: none (a thing asks the body for a socket by name)")
 	}
-	if s.Caps.HeroNear < 1000 || s.Caps.HeroNear > 40000 || s.Caps.Crowd < 500 || s.Caps.Crowd > 20000 || s.Caps.Crowd > s.Caps.HeroNear {
-		return fmt.Errorf("caps %+v: hero_near 1000..40000, crowd 500..20000 and not above hero_near", s.Caps)
+	if s.Caps.HeroNear < 1000 || s.Caps.HeroNear > 40000 || s.Caps.NPCNear < s.Caps.HeroNear || s.Caps.NPCNear > 40000 || s.Caps.Crowd < 500 || s.Caps.Crowd > 20000 || s.Caps.Crowd > s.Caps.HeroNear {
+		return fmt.Errorf("caps %+v: hero_near 1000..40000, npc_near from hero_near to 40000, crowd 500..20000 and not above hero_near", s.Caps)
 	}
 	if !finite(s.ServerSpeedMS.Walk) || s.ServerSpeedMS.Walk <= 0 || s.ServerSpeedMS.Walk > 3 || !finite(s.ServerSpeedMS.Run) || s.ServerSpeedMS.Run <= s.ServerSpeedMS.Walk || s.ServerSpeedMS.Run > 8 {
 		return fmt.Errorf("server_speed_m_s %+v: walk 0..3 m/s and run above walk, up to 8 m/s", s.ServerSpeedMS)
@@ -192,7 +194,7 @@ func checkNamedBones(s PeopleSkeleton, part string, tree any) error {
 func clientPeopleSkeleton(s *PeopleSkeleton) map[string]any {
 	return map[string]any{
 		"root": s.Root, "bones": s.Bones, "twist": s.Twist, "sockets": s.Sockets,
-		"caps":             map[string]any{"hero_near": s.Caps.HeroNear, "crowd": s.Caps.Crowd},
+		"caps":             map[string]any{"hero_near": s.Caps.HeroNear, "npc_near": s.Caps.NPCNear, "crowd": s.Caps.Crowd},
 		"server_speed_m_s": map[string]any{"walk": s.ServerSpeedMS.Walk, "run": s.ServerSpeedMS.Run},
 	}
 }

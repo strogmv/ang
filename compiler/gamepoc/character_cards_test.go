@@ -16,23 +16,15 @@ func cardFixture(t *testing.T) (string, map[string]CharacterCard, Art, func(stri
 	if err := os.MkdirAll(filepath.Join(dir, "polina"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	record := `{"looks": {"polina": {"file": "art-source/characters/v1/model/polina.glb", "sha256": "` + strings.Repeat("a", 64) + `",
-		"surfaces": {"cloth": "M_cloth", "knit": "M_knit", "skin": "M_skin"},
-		"zones": {"mask": "art-source/characters/v1/model/polina_zones.png", "mask_sha256": "` + strings.Repeat("b", 64) + `",
-			"reference_srgb": {"cloth": "#5B666B", "knit": "#9A4632", "hair": "#3B2418"}}}}}`
-	if err := os.WriteFile(filepath.Join(dir, "look.json"), []byte(record), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	portrait := `{"image": "art-source/characters/v1/polina/portrait.png", "sha256": "` + strings.Repeat("c", 64) + `", "source": "stand_in"}`
 	if err := os.WriteFile(filepath.Join(dir, "polina/portrait.json"), []byte(portrait), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	h, painted := 1.66, "painted"
+	h := 1.66
 	a := Art{
-		Looks: map[string]Look{"look.polina": {ID: "look.polina", Record: "art-source/characters/v1/look.json", Model: "polina", Caste: "bronze",
-			Glow: []LookGlow{}, Colourway: "card", HeightM: &h, Shading: &painted,
-			Colourways: map[string]LookColourway{"card": {Zones: map[string]string{"cloth": "#5B666B", "knit": "#9A4632", "hair": "#3B2418"}, Note: "the card"}}}},
-		PersonLooks: map[string]string{"char.polina": "look.polina"},
+		PeopleBodies: map[string]PeopleBody{"f-adult-heavy": {ID: "f-adult-heavy", Sex: "f", AgeFrom: 18, AgeTo: 80, HeightM: 1.64, Heads: []PeopleHead{{ID: "own", AgeFrom: 18, AgeTo: 80}}, Note: "n"}},
+		Looks:        map[string]PeopleLook{"look.polina": {ID: "look.polina", Body: "f-adult-heavy", Caste: "bronze", HeightM: &h, HairTone: "#3B2418", Cloth: "#5B666B", Note: "n"}},
+		PersonLooks:  map[string]string{"char.polina": "look.polina"},
 	}
 	cards := map[string]CharacterCard{"char.polina": {
 		Person: "char.polina", Age: 22, Sex: "f", Build: "slim_average", HeightM: 1.66, Caste: "bronze", Job: "knits", Temperament: "quick",
@@ -48,7 +40,7 @@ func cardFixture(t *testing.T) (string, map[string]CharacterCard, Art, func(stri
 
 func TestCharacterCardsAccepted(t *testing.T) {
 	root, cards, a, person := cardFixture(t)
-	if err := checkLooks(root, a, person, nil, nil); err != nil {
+	if err := checkPeople(a, person, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := checkCharacterCards(root, cards, a, person); err != nil {
@@ -64,11 +56,6 @@ func TestCharacterCardsAccepted(t *testing.T) {
 	c.Age, c.MinorReason = 15, "after his school shift he sells for his mother"
 	if err := checkCharacterCards(root, map[string]CharacterCard{"char.polina": c}, a, person); err != nil {
 		t.Fatal(err)
-	}
-	// the look's row carries the shading
-	looks, _ := clientLooks(a, nil)
-	if len(looks) != 1 || looks[0]["shading"] != "painted" {
-		t.Fatalf("shading not projected: %v", looks)
 	}
 }
 
@@ -114,10 +101,11 @@ func TestCharacterCardsRejected(t *testing.T) {
 			l.HeightM = nil
 			a.Looks["look.polina"] = l
 		},
-		"block colour differs": func(_ string, c *CharacterCard, _ *Art) { c.ColourBlocks[1].Colour = "#9A4633" },
-		"block zone not in look": func(_ string, c *CharacterCard, _ *Art) {
-			c.ColourBlocks[1].Zone = "apron"
-			c.Clothing[1].Block = "apron"
+		"cloth block differs": func(_ string, c *CharacterCard, _ *Art) { c.ColourBlocks[0].Colour = "#5B666C" },
+		"look without hair tone": func(_ string, _ *CharacterCard, a *Art) {
+			l := a.Looks["look.polina"]
+			l.HairTone = ""
+			a.Looks["look.polina"] = l
 		},
 		"hair colour differs":      func(_ string, c *CharacterCard, _ *Art) { c.Hair.Colour = "#000000" },
 		"portrait outside":         func(_ string, c *CharacterCard, _ *Art) { c.Portrait = "../portrait.json" },
@@ -149,28 +137,5 @@ func TestCharacterCardsRejected(t *testing.T) {
 				t.Fatalf("%s: accepted", name)
 			}
 		})
-	}
-}
-
-func TestLooksShadingRejected(t *testing.T) {
-	root, _, a, person := cardFixture(t)
-	bad := "sprite"
-	l := a.Looks["look.polina"]
-	l.Shading = &bad
-	a.Looks["look.polina"] = l
-	if err := checkLooks(root, a, person, nil, nil); err == nil || !strings.Contains(err.Error(), "shading") {
-		t.Fatalf("unknown shading accepted: %v", err)
-	}
-	// painted shading without a zone mask in the record
-	if err := os.WriteFile(filepath.Join(root, "art-source/characters/v1/look.json"), []byte(`{"looks": {"polina": {"file": "art-source/characters/v1/model/polina.glb", "sha256": "`+
-		strings.Repeat("a", 64)+`", "surfaces": {"cloth": "M_cloth"}}}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	painted := "painted"
-	l.Shading = &painted
-	l.Colourway, l.Colourways = "", nil
-	a.Looks["look.polina"] = l
-	if err := checkLooks(root, a, person, nil, nil); err == nil || !strings.Contains(err.Error(), "zone mask") {
-		t.Fatalf("painted shading without a zone mask accepted: %v", err)
 	}
 }

@@ -46,31 +46,17 @@ func clientArt(c Compiled) map[string]any {
 		sprites = append(sprites, map[string]any{"name": n, "shape": s.Shape, "style": s.Style, "height": s.Height, "variants": s.Variants, "weights": weights})
 	}
 	art := map[string]any{"hud": c.Art.HUD, "floor": c.Art.Floor, "scenes": clientArtScenes(c.Art.Scenes), "painted": c.Art.Painted, "camera": c.Art.Camera, "tile_w": c.Art.Tile.W, "tile_h": c.Art.Tile.H, "tiles": tiles, "sprites": sprites, "characters": clientCharacters(c.Art.Characters)}
-	// 3D looks of people only in worlds that bind any (looks.go): earlier projects keep their resource.
-	if len(c.Art.Looks) > 0 || len(c.Art.PersonLooks) > 0 {
-		art["looks"], art["person_looks"] = clientLooks(c.Art, c.TurretWatch)
+	// The people (people_looks.go): only in worlds that bind any, so earlier projects keep their resource.
+	if len(c.Art.PeopleBodies) > 0 {
+		art["people"] = clientPeople(c.Art)
+		art["person_looks"] = clientPersonLooks(c.Art)
+		art["person_populations"] = clientPersonPopulations(c.Art)
 		if len(c.Art.PostureAge) > 0 {
 			art["posture_age"] = c.Art.PostureAge
 		}
 		if c.Art.Breathing != nil {
 			art["breathing"] = c.Art.Breathing
 		}
-	}
-	// The crowd's looks (looks.go): only in worlds that bind any, so earlier projects keep their resource.
-	if len(c.Art.PopulationLooks) > 0 {
-		art["population_looks"] = clientPopulationLooks(c.Art)
-	}
-	// The clothing system (wardrobe.go): only in worlds that have a wardrobe.
-	if c.Art.Wardrobe != nil {
-		art["wardrobe"], art["outfit_rules"], art["person_outfits"] = clientWardrobe(c.Art)
-	}
-	// People drawn as wearers of a crowd look (looks_parts.go): only in worlds that bind any.
-	if len(c.Art.PersonPopulations) > 0 {
-		art["person_populations"] = clientPersonPopulations(c.Art)
-	}
-	// The painted people test (looks_painttest.go): only in worlds that name one.
-	if c.Art.PaintTest != nil {
-		art["paint_test"] = clientPaintTest(c.Art.PaintTest)
 	}
 	// The biomonitor's colours, brightness and blinking per tier (biomonitor.go), only in worlds that have the table.
 	if c.Biomonitor != nil {

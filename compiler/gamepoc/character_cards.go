@@ -125,7 +125,7 @@ func checkCharacterCards(root string, cards map[string]CharacterCard, a Art, per
 				return fmt.Errorf("character_cards %s: face.%s is empty (say what it is, or \"нет\")", id, f)
 			}
 		}
-		if !lookColour.MatchString(c.Hair.Colour) || !lookColour.MatchString(c.Skin) {
+		if !hexColour.MatchString(c.Hair.Colour) || !hexColour.MatchString(c.Skin) {
 			return fmt.Errorf("character_cards %s: hair.colour and skin must be #RRGGBB", id)
 		}
 		if n := len(c.ColourBlocks); n < cardMinBlocks || n > cardMaxBlocks {
@@ -133,7 +133,7 @@ func checkCharacterCards(root string, cards map[string]CharacterCard, a Art, per
 		}
 		blocks := map[string]string{}
 		for _, b := range c.ColourBlocks {
-			if !lookPlainName.MatchString(b.Zone) || !lookColour.MatchString(b.Colour) || strings.TrimSpace(b.What) == "" {
+			if !lookPlainName.MatchString(b.Zone) || !hexColour.MatchString(b.Colour) || strings.TrimSpace(b.What) == "" {
 				return fmt.Errorf("character_cards %s: colour block %q needs a plain zone, a #RRGGBB colour and what it is", id, b.Zone)
 			}
 			if _, dup := blocks[b.Zone]; dup {
@@ -176,17 +176,12 @@ func checkCharacterCards(root string, cards map[string]CharacterCard, a Art, per
 		if l.HeightM == nil || math.Abs(*l.HeightM-c.HeightM) > cardHeightSlack {
 			return fmt.Errorf("character_cards %s: look %s must be drawn at the card's height %g m (height_m)", id, c.Look, c.HeightM)
 		}
-		cw, ok := l.Colourways[l.Colourway]
-		if !ok {
-			return fmt.Errorf("character_cards %s: look %s has no colourway it is worn in (a card's look needs a zone mask)", id, c.Look)
+		// merge lane B: the look has two tones, the cloth and the hair; the card's `cloth` block and hair colour are what the person is drawn in
+		if got, ok := blocks["cloth"]; ok && !strings.EqualFold(got, l.Cloth) {
+			return fmt.Errorf("character_cards %s: colour block cloth is %s, but look %s dresses him in %q (art.looks cloth)", id, got, c.Look, l.Cloth)
 		}
-		for zone, colour := range blocks {
-			if got, ok := cw.Zones[zone]; !ok || !strings.EqualFold(got, colour) {
-				return fmt.Errorf("character_cards %s: colour block %s is %s, but look %s colours zone %s %q", id, zone, colour, c.Look, zone, got)
-			}
-		}
-		if got, ok := cw.Zones["hair"]; ok && !strings.EqualFold(got, c.Hair.Colour) {
-			return fmt.Errorf("character_cards %s: the hair is %s, but look %s colours it %s", id, c.Hair.Colour, c.Look, got)
+		if l.HairTone == "" || !strings.EqualFold(l.HairTone, c.Hair.Colour) {
+			return fmt.Errorf("character_cards %s: the hair is %s, but look %s gives it %q (art.looks hair_tone)", id, c.Hair.Colour, c.Look, l.HairTone)
 		}
 		if c.Portrait != "" {
 			if err := checkCardPortrait(root, id, c.Portrait); err != nil {

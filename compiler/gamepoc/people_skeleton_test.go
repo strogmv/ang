@@ -14,7 +14,7 @@ func peopleSkeletonFixture() PeopleSkeleton {
 	return PeopleSkeleton{
 		Root: "Root", Bones: peopleBones(), Twist: []string{"LeftTwistUpperArm", "RightTwistUpperArm"},
 		Sockets:       []string{"head_top", "hand_l", "hand_r"},
-		Caps:          PeopleSkeletonCaps{HeroNear: 18000, Crowd: 6000},
+		Caps:          PeopleSkeletonCaps{HeroNear: 18000, NPCNear: 22000, Crowd: 6000},
 		ServerSpeedMS: PeopleSkeletonSpeeds{Walk: 1.67, Run: 3.0},
 	}
 }
@@ -39,6 +39,7 @@ func TestPeopleSkeletonRejected(t *testing.T) {
 		"socket_twice":     func(s *PeopleSkeleton) { s.Sockets = append(s.Sockets, "head_top") },
 		"no_sockets":       func(s *PeopleSkeleton) { s.Sockets = nil },
 		"cap_tiny":         func(s *PeopleSkeleton) { s.Caps.HeroNear = 500 },
+		"npc_below_hero":   func(s *PeopleSkeleton) { s.Caps.NPCNear = 17000 },
 		"cap_huge":         func(s *PeopleSkeleton) { s.Caps.HeroNear = 90000 },
 		"crowd_over_hero":  func(s *PeopleSkeleton) { s.Caps.Crowd = 19000; s.Caps.HeroNear = 18000 },
 		"walk_zero":        func(s *PeopleSkeleton) { s.ServerSpeedMS.Walk = 0 },
@@ -103,7 +104,7 @@ func TestPeopleSkeletonRead(t *testing.T) {
 		t.Fatalf("a world without the block: %+v, %v", c, err)
 	}
 	bones := `["` + strings.Join(peopleBones(), `","`) + `"]`
-	src := `people_skeleton: {root: "Root", bones: ` + bones + `, twist: ["LeftTwistUpperArm"], sockets: ["head_top"], caps: {hero_near: 18000, crowd: 6000}, server_speed_m_s: {walk: 1.67, run: 3}}
+	src := `people_skeleton: {root: "Root", bones: ` + bones + `, twist: ["LeftTwistUpperArm"], sockets: ["head_top"], caps: {hero_near: 18000, npc_near: 22000, crowd: 6000}, server_speed_m_s: {walk: 1.67, run: 3}}
 combat_look: {points: [{id: "a", bone: "Head"}]}`
 	c, err := readPeopleSkeleton(ctx.CompileString(src))
 	if err != nil || c == nil || len(c.Bones) != 52 {
