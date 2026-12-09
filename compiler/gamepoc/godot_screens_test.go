@@ -337,3 +337,37 @@ func TestScreenEscGoesBackOnceAndBackKeepsTheFocus(t *testing.T) {
 		}
 	}
 }
+
+// One behaviour everywhere (owner 09.12 «Одинаковое ведёт себя одинаково; Esc — назад везде»): going back looks the same
+// on every screen. The chrome makes the one shared control (the game's widgets/back_control.gd: «Назад» with the key of the
+// input action menu_back, in the screen's top right corner) for every screen that does not hide it, and it runs the
+// screen's close as Esc and the gamepad's B do; a screen never makes a back button of its own in the chrome.
+func TestScreenChromeMakesTheOneSharedBackControl(t *testing.T) {
+	chrome, err := sources.ReadFile("templates/godot_screen_chrome.gd.tmpl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(chrome)
+	for _, piece := range []string{
+		`const BackControl = preload("res://widgets/back_control.gd")`,
+		"back = BackControl.new()",
+		"back.pressed.connect(ui._close)",
+		`back.visible = not ui.spec.get("hide_close", false)`,
+		"back.place(ui)",
+	} {
+		if !strings.Contains(text, piece) {
+			t.Fatalf("the chrome must make the one shared back control: missing %q", piece)
+		}
+	}
+	if strings.Contains(text, "Button.new()") {
+		t.Fatal("the chrome must not make a back button of its own: the shared widget is the one")
+	}
+	navigation, err := sources.ReadFile("templates/godot_screen_navigation.gd.tmpl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Esc and the gamepad's B are the same input action, read here for every screen
+	if strings.Count(string(navigation), "Keys.MENU_BACK") < 2 {
+		t.Fatal("Esc and B must both go back through the input action menu_back")
+	}
+}
