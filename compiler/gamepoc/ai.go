@@ -147,6 +147,10 @@ func clientResource(c Compiled) ([]byte, error) {
 	if c.PeopleSkeleton != nil {
 		view["people_skeleton"] = clientPeopleSkeleton(c.PeopleSkeleton)
 	}
+	// People motion v1 only in worlds that have it: the hero's walk and run and the walk of the bench's gait profiles.
+	if c.PeopleMotion != nil {
+		view["people_motion"] = clientPeopleMotion(c.PeopleMotion)
+	}
 	// Cloth motion v1 only in worlds that have it: per level, the strip curtains people push and the drapes a draft sways.
 	if c.ClothMotion != nil {
 		view["cloth_motion"] = clientClothMotion(c.ClothMotion)

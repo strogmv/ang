@@ -380,6 +380,7 @@ type Compiled struct {
 	FootContact *FootContact `json:"-"`
 	// People skeleton (people_skeleton.go): the one skeleton of every person, its sockets and triangle caps, presentation only.
 	PeopleSkeleton *PeopleSkeleton `json:"-"`
+	PeopleMotion   *PeopleMotion   `json:"-"`
 	// Cloth motion (cloth_motion.go): strip curtains people push and drapes a named draft sways, presentation only.
 	ClothMotion *ClothMotion `json:"-"`
 	// People read (people_read.go): per level, the surroundings step back and the people step forward, presentation only.
@@ -738,6 +739,9 @@ func readCompiled(project string) (Compiled, *normalizer.GRPCDef, error) {
 		return out, nil, err
 	}
 	if out.PeopleSkeleton, err = readPeopleSkeleton(world); err != nil {
+		return out, nil, err
+	}
+	if out.PeopleMotion, err = readPeopleMotion(world); err != nil {
 		return out, nil, err
 	}
 	if out.ClothMotion, err = readClothMotion(world, out); err != nil {

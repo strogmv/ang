@@ -36,6 +36,11 @@ type FootContact struct {
 	FlatBandM  float64 `json:"flat_band_m"`
 	// TiltFromM: a front lower than the heel by up to this is the clip's own pitch (a standing foot, mid-stance): untouched.
 	TiltFromM float64 `json:"tilt_from_m"`
+	// PinMaxM: a foot planted in its contact phase of a walk or run is held where it came down, by at most this far (m): the clip's own foot sweeps back a little slower
+	// or faster than the body goes (one rate serves both feet), and a held sole is the difference of the two. 0: no pin. PinSpeedMinMS: the pin works only while the drawn
+	// body goes at least this fast (m/s): a turn on the spot or a stand lets the clip's own steps be.
+	PinMaxM       float64 `json:"pin_max_m"`
+	PinSpeedMinMS float64 `json:"pin_speed_min_ms"`
 }
 
 func readFootContact(world cue.Value) (*FootContact, error) {
@@ -78,6 +83,10 @@ func checkFootContact(c FootContact) error {
 		return fmt.Errorf("flat_band_m %v: more than 0 and at most 0.1 m of heel over the floor", c.FlatBandM)
 	case !finite(c.TiltFromM) || c.TiltFromM < 0 || c.TiltFromM > 0.05:
 		return fmt.Errorf("tilt_from_m %v: 0..0.05 m of the clip's own toe-down pitch left alone", c.TiltFromM)
+	case !finite(c.PinMaxM) || c.PinMaxM < 0 || c.PinMaxM > 0.15:
+		return fmt.Errorf("pin_max_m %v: 0..0.15 m (0: no pin; more drags the leg, not a planted foot)", c.PinMaxM)
+	case !finite(c.PinSpeedMinMS) || c.PinSpeedMinMS < 0 || c.PinSpeedMinMS > 2:
+		return fmt.Errorf("pin_speed_min_ms %v: 0..2 m/s of the body's own pace", c.PinSpeedMinMS)
 	}
 	return nil
 }
@@ -86,5 +95,5 @@ func checkFootContact(c FootContact) error {
 func clientFootContact(c *FootContact) map[string]any {
 	return map[string]any{"hero": c.Hero, "blend_s": c.BlendS, "max_lift_m": c.MaxLiftM, "max_drop_m": c.MaxDropM,
 		"max_pelvis_m": c.MaxPelvisM, "reach": c.Reach, "max_tilt_deg": c.MaxTiltDeg, "flat_band_m": c.FlatBandM,
-		"tilt_from_m": c.TiltFromM}
+		"tilt_from_m": c.TiltFromM, "pin_max_m": c.PinMaxM, "pin_speed_min_ms": c.PinSpeedMinMS}
 }
