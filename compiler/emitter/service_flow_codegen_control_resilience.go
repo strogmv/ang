@@ -33,7 +33,7 @@ func renderTypedStepControlResilience(st *flowRenderState, step flowir.TypedStep
 		if out, ok := renderFlowRetryAST(st, step, typed, indent, sfx); ok {
 			return out, true
 		}
-		return renderFlowRetryText(st, typed, indent, sfx), true
+		return renderFlowRetryText(st, step, typed, indent, sfx), true
 	case "flow.Timeout":
 		typed, err := typedActionAs[flowir.FlowTimeout](step)
 		if err != nil {
@@ -42,7 +42,7 @@ func renderTypedStepControlResilience(st *flowRenderState, step flowir.TypedStep
 		if out, ok := renderFlowTimeoutAST(st, step, typed, indent, sfx); ok {
 			return out, true
 		}
-		return renderFlowTimeoutText(st, typed, indent, sfx), true
+		return renderFlowTimeoutText(st, step, typed, indent, sfx), true
 	case "flow.Fallback":
 		typed, err := typedActionAs[flowir.FlowFallback](step)
 		if err != nil {
@@ -51,14 +51,17 @@ func renderTypedStepControlResilience(st *flowRenderState, step flowir.TypedStep
 		if out, ok := renderFlowFallbackAST(st, step, typed, indent, sfx); ok {
 			return out, true
 		}
-		return renderFlowFallbackText(st, typed, indent, sfx), true
+		return renderFlowFallbackText(st, step, typed, indent, sfx), true
 	}
 	return "", false
 }
 
 // collectTypedFlowBranchNewVars finds the variables the branches declare that
-// the outer scope does not, with their Go types. flow.Try declares them before
-// its block (declareFlowCapturedVars), so the steps after the try see them.
+// the outer scope does not, with their Go types. flow.Try, flow.Retry,
+// flow.Fallback and flow.Timeout run their branches in a closure or a block of
+// their own, so they declare these variables before it
+// (flowCapturedVarDeclStmts / flowCapturedVarDeclText, declareFlowCapturedVars)
+// and the steps after the block see them.
 func collectTypedFlowBranchNewVars(st *flowRenderState, indent int, branches ...[]flowir.TypedStep) map[string]flowCapturedVar {
 	outerDeclared := make(map[string]bool, len(st.declared))
 	for key, declared := range st.declared {
@@ -165,24 +168,9 @@ func renderFlowTryAST(st *flowRenderState, step flowir.TypedStep, action flowir.
 	retries, backoffMs := action.Retries, action.BackoffMS
 
 	newVars := collectTypedFlowBranchNewVars(st, indent, doSteps, catchSteps)
-	newVarNames := sortedFlowCapturedVarNames(newVars)
-	varDecls := make([]ast.Stmt, 0, len(newVarNames))
-	for _, varName := range newVarNames {
-		typExpr, err := parseFlowExprSafe(newVars[varName].typ)
-		if err != nil {
-			return "", false
-		}
-		varDecls = append(varDecls, &ast.DeclStmt{
-			Decl: &ast.GenDecl{
-				Tok: token.VAR,
-				Specs: []ast.Spec{
-					&ast.ValueSpec{
-						Names: []*ast.Ident{ast.NewIdent(varName)},
-						Type:  typExpr,
-					},
-				},
-			},
-		})
+	varDecls, declsOK := flowCapturedVarDeclStmts(newVars)
+	if !declsOK {
+		return "", false
 	}
 	// The body and the catch are rendered with the variables declared; when
 	// this renderer gives up, renderFlowTryText starts from the state as it was.
@@ -360,6 +348,31 @@ func renderFlowTryAST(st *flowRenderState, step flowir.TypedStep, action flowir.
 	return renderFlowASTStmts(varDecls, indent) + renderFlowASTStmt(&ast.BlockStmt{List: stmts}, indent), true
 }
 
+// flowCapturedVarDeclStmts writes `var name T` for each captured variable, in
+// name order; false when a type does not parse.
+func flowCapturedVarDeclStmts(vars map[string]flowCapturedVar) ([]ast.Stmt, bool) {
+	names := sortedFlowCapturedVarNames(vars)
+	decls := make([]ast.Stmt, 0, len(names))
+	for _, name := range names {
+		typExpr, err := parseFlowExprSafe(vars[name].typ)
+		if err != nil {
+			return nil, false
+		}
+		decls = append(decls, &ast.DeclStmt{
+			Decl: &ast.GenDecl{
+				Tok: token.VAR,
+				Specs: []ast.Spec{
+					&ast.ValueSpec{
+						Names: []*ast.Ident{ast.NewIdent(name)},
+						Type:  typExpr,
+					},
+				},
+			},
+		})
+	}
+	return decls, true
+}
+
 func sortedFlowCapturedVarNames(vars map[string]flowCapturedVar) []string {
 	names := make([]string, 0, len(vars))
 	for name := range vars {
@@ -408,11 +421,23 @@ func declareFlowCapturedVars(st *flowRenderState, vars map[string]flowCapturedVa
 	}
 }
 
-func renderFlowRetryAST(st *flowRenderState, step flowir.TypedStep, action flowir.FlowRetry, indent int, sfx string) (string, bool) {
+func renderFlowRetryAST(st *flowRenderState, step flowir.TypedStep, action flowir.FlowRetry, indent int, sfx string) (out string, ok bool) {
 	doSteps, catchSteps := step.Children["_do"], step.Children["_catch"]
 	if len(doSteps) == 0 {
 		return "", true
 	}
+
+	newVars := collectTypedFlowBranchNewVars(st, indent, doSteps, catchSteps)
+	varDecls, declsOK := flowCapturedVarDeclStmts(newVars)
+	if !declsOK {
+		return "", false
+	}
+	undo := declareFlowCapturedVars(st, newVars)
+	defer func() {
+		if !ok {
+			undo()
+		}
+	}()
 
 	attempts, backoffMs := action.Attempts, action.BackoffMS
 
@@ -565,10 +590,10 @@ func renderFlowRetryAST(st *flowRenderState, step flowir.TypedStep, action flowi
 		Body: &ast.BlockStmt{List: errBody},
 	})
 
-	return renderFlowASTStmt(&ast.BlockStmt{List: stmts}, indent), true
+	return renderFlowASTStmts(varDecls, indent) + renderFlowASTStmt(&ast.BlockStmt{List: stmts}, indent), true
 }
 
-func renderFlowTimeoutAST(st *flowRenderState, step flowir.TypedStep, action flowir.FlowTimeout, indent int, sfx string) (string, bool) {
+func renderFlowTimeoutAST(st *flowRenderState, step flowir.TypedStep, action flowir.FlowTimeout, indent int, sfx string) (out string, ok bool) {
 	duration := normalizeFlowExpr(action.Duration.Source)
 	doSteps, onTimeout := step.Children["_do"], step.Children["_onTimeout"]
 	if duration == "" || len(doSteps) == 0 {
@@ -578,6 +603,18 @@ func renderFlowTimeoutAST(st *flowRenderState, step flowir.TypedStep, action flo
 	if err != nil {
 		return "", false
 	}
+
+	newVars := collectTypedFlowBranchNewVars(st, indent, doSteps, onTimeout)
+	varDecls, declsOK := flowCapturedVarDeclStmts(newVars)
+	if !declsOK {
+		return "", false
+	}
+	undo := declareFlowCapturedVars(st, newVars)
+	defer func() {
+		if !ok {
+			undo()
+		}
+	}()
 
 	toCtxV, toCancelV, toRunV, toErrV := "_toCtx"+sfx, "_toCancel"+sfx, "_toRun"+sfx, "_toErr"+sfx
 	stmts := make([]ast.Stmt, 0, 6)
@@ -681,14 +718,26 @@ func renderFlowTimeoutAST(st *flowRenderState, step flowir.TypedStep, action flo
 		},
 	})
 
-	return renderFlowASTStmt(&ast.BlockStmt{List: stmts}, indent), true
+	return renderFlowASTStmts(varDecls, indent) + renderFlowASTStmt(&ast.BlockStmt{List: stmts}, indent), true
 }
 
-func renderFlowFallbackAST(st *flowRenderState, step flowir.TypedStep, action flowir.FlowFallback, indent int, sfx string) (string, bool) {
+func renderFlowFallbackAST(st *flowRenderState, step flowir.TypedStep, action flowir.FlowFallback, indent int, sfx string) (out string, ok bool) {
 	mainSteps, fallbackSteps := step.Children["_do"], step.Children["_fallback"]
 	if len(mainSteps) == 0 || len(fallbackSteps) == 0 {
 		return "", true
 	}
+
+	newVars := collectTypedFlowBranchNewVars(st, indent, mainSteps, fallbackSteps)
+	varDecls, declsOK := flowCapturedVarDeclStmts(newVars)
+	if !declsOK {
+		return "", false
+	}
+	undo := declareFlowCapturedVars(st, newVars)
+	defer func() {
+		if !ok {
+			undo()
+		}
+	}()
 
 	runV, errV := "_fbRun"+sfx, "_fbErr"+sfx
 	stmts := make([]ast.Stmt, 0, 3)
@@ -746,5 +795,5 @@ func renderFlowFallbackAST(st *flowRenderState, step flowir.TypedStep, action fl
 		Body: &ast.BlockStmt{List: ifBody},
 	})
 
-	return renderFlowASTStmt(&ast.BlockStmt{List: stmts}, indent), true
+	return renderFlowASTStmts(varDecls, indent) + renderFlowASTStmt(&ast.BlockStmt{List: stmts}, indent), true
 }
