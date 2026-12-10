@@ -104,6 +104,7 @@ type worldData struct {
  TurretWatch *turretWatchCatalog `json:"turret_watch,omitempty"`
  Biomonitor *biomonitorCatalog `json:"biomonitor,omitempty"`
  Hud *chipHudCatalog `json:"hud,omitempty"`
+ Visor *visorCatalog `json:"visor,omitempty"`
  // the loading screen between places (loading_screen.go): the facts and topics a place's line may name
  LoadingScreen *loadingScreenCatalog `json:"loading_screen,omitempty"`
  AccessZones []accessZone `json:"access_zones,omitempty"`
@@ -188,6 +189,8 @@ type state struct {
  Wounds wounds.Save `json:"wounds"`
  // the chip HUD's ПРЕДМЕТЫ slots: item ids by slot, "" empty (chip_hud.go.tmpl advanceChipHudSlots)
  HudSlots []string `json:"hud_slots,omitempty"`
+ // the glass of the helmet's visor (visor.go.tmpl)
+ Visor visorState `json:"visor,omitempty"`
  CombatRoster       map[string]behavior.Combatant
 	CombatPublicEvents []behavior.CombatEvent
 	CombatPublicSeq    uint64
@@ -1460,6 +1463,7 @@ func (r *Runtime) readSaveFile(slot string) (state, int64, error) {
  if err:=validator.validatePlayableScene(s);err!=nil{return s,0,err}
  if err:=validator.validateIllumination(s);err!=nil{return s,0,err}
  if err:=validator.validateStealth(s);err!=nil{return s,0,err}
+ if err:=validator.validateVisor(s);err!=nil{return s,0,err}
 	r = validator
 	if s.Life.Enabled {
 		// story memory: what the content no longer has is dropped; an older save's encounter becomes facts (conversation.go)

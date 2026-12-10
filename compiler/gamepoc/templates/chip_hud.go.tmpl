@@ -66,6 +66,14 @@ type chipHudCatalog struct {
 	} `json:"link"`
 }
 
+// linkState: the chip's link state at a level: the level's own row, else the default (the visor asks it too).
+func (h *chipHudCatalog) linkState(level string) string {
+	if state, ok := h.Link.Levels[level]; ok {
+		return state
+	}
+	return h.Link.Default
+}
+
 // chipHudName: a fighter's name as the HUD shows it («Вы» for the hero, «кто-то» for one the hero does not see).
 func (r *Runtime) chipHudName(locale, id string, seen map[string]bool) string {
 	if id == playerActorID {
@@ -183,13 +191,13 @@ func (r *Runtime) appendChipHud(msg *pb.PocGameState, locale string) {
 	}
 	link := h.Link.Default
 	if msg.Life != nil {
-		if state, ok := h.Link.Levels[msg.Life.LevelId]; ok {
-			link = state
-		}
+		link = h.linkState(msg.Life.LevelId)
 	}
 	if state, ok := h.Link.States[link]; ok {
 		v.Link = &pb.PocChipLink{State: link, Text: text(state.TextKey), Bars: state.Bars}
 	}
+	// the visor's glass and whether its layer works (visor.go.tmpl); the chip's own readouts above never ask it
+	v.Visor = r.visorView(locale)
 	r.appendChipHudWeapons(v, msg, text)
 	r.appendChipHudQuick(v, msg, text)
 	v.ItemSlots, v.ItemMore = r.chipHudItemSlots()

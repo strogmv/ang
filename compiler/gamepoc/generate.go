@@ -284,6 +284,8 @@ type Compiled struct {
 	Biomonitor *BiomonitorCatalog `json:"biomonitor,omitempty"`
 	// The hero's chip HUD (chip_hud.go, owner 20.11): what the chip shows him; presentation, read by no rule.
 	Hud *ChipHud `json:"hud,omitempty"`
+	// The glass of a helmet's visor (visor.go): the helmets, the link it needs and the reasons its layer is off.
+	Visor *VisorCatalog `json:"visor,omitempty"`
 	// Access zones (access_zones.go): the floor marking for the client, the scan, countdown and fire for the server.
 	AccessZones      []AccessZone           `json:"access_zones,omitempty"`
 	GodotScenes      []GodotScene           `json:"-"`
@@ -781,6 +783,9 @@ func readCompiled(project string) (Compiled, *normalizer.GRPCDef, error) {
 		return out, nil, err
 	}
 	if out.Hud, err = readChipHud(world); err != nil {
+		return out, nil, err
+	}
+	if out.Visor, err = readVisor(world); err != nil {
 		return out, nil, err
 	}
 	if out.Craft, err = readCraft(world); err != nil {
@@ -1405,6 +1410,9 @@ func generatePOC(project string, legacyUnity bool) error {
 	if err := validateChipHud(compiled); err != nil {
 		return err
 	}
+	if err := validateVisor(compiled); err != nil {
+		return err
+	}
 	if err := validateLoadingScreen(project, compiled); err != nil {
 		return err
 	}
@@ -1712,6 +1720,8 @@ func generatePOC(project string, legacyUnity bool) error {
 		"biomonitor.go.tmpl":                    filepath.Join(project, "internal/poc/biomonitor.gen.go"),
 		"chip_hud.go.tmpl":                      filepath.Join(project, "internal/poc/chip_hud.gen.go"),
 		"chip_hud_test.go.tmpl":                 filepath.Join(project, "internal/poc/chip_hud_generated_test.go"),
+		"visor.go.tmpl":                         filepath.Join(project, "internal/poc/visor.gen.go"),
+		"visor_test.go.tmpl":                    filepath.Join(project, "internal/poc/visor_generated_test.go"),
 		"painted_pieces.go.tmpl":                filepath.Join(project, "internal/poc/painted_pieces.gen.go"),
 		"level_builder.go.tmpl":                 filepath.Join(project, "internal/poc/level_builder.gen.go"),
 		"level_builder_main.go.tmpl":            filepath.Join(project, "cmd/level-builder/main.go"),

@@ -476,6 +476,7 @@ func (r *Runtime) lifeCommand(q *pb.PocLifeCommand) error {
  case "interact":return r.playableInteract(q.Destination)
  case "illumination_power_off","illumination_power_on":return r.illuminationCommand(q.Action,q.Destination)
  case "stealth":return r.stealthCommand(q.Destination)
+ case "visor":return r.visorCommand(q.Destination)
 	case "route_preview", "route_clear", "route_go":
 		return r.wayfindingCommand(q.Action, q.Destination)
 	case "practice":
