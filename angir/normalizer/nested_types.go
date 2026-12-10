@@ -75,7 +75,8 @@ func CollectGoNestedTypes(fields []Field) []Entity {
 // nestedTypeOwner is the prefix of the type names made for fields of owner.
 type nestedTypeOwner struct {
 	name string
-	// dto is true for operation input/output (…Request, …Response). Only
+	// dto is true for operation types (input, output, a cue/api definition
+	// used as a field type) and entities named …Request/…Response. Only
 	// those get inline object and map types: domain entities, events and
 	// config keep their storage types and only reject what they cannot hold.
 	dto bool

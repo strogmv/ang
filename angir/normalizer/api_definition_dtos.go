@@ -80,6 +80,18 @@ func (n *Normalizer) ExtractAPIDefinitionDTOs(api cue.Value, services []Service,
 		ent.Metadata["api_definition"] = true
 		known[name] = true
 		added = append(added, ent)
+		// Its nested types — list items ([]CardLinesItem), object shapes
+		// (CardMeta), map values — are entities too: the domain package and
+		// the SDK declare a DTO's types from the entity list only, and left
+		// list items undeclared and objects any (backlog 89).
+		for _, nested := range CollectNestedTypes(ent.Fields) {
+			if known[nested.Name] {
+				continue
+			}
+			known[nested.Name] = true
+			nested.Metadata = map[string]any{"dto": true, "api_definition": true}
+			added = append(added, nested)
+		}
 		note(ent.Fields)
 	}
 	sort.Slice(added, func(i, j int) bool { return added[i].Name < added[j].Name })

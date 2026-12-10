@@ -472,7 +472,10 @@ func (n *Normalizer) parseEntityOf(name string, val cue.Value, operationType boo
 			}
 			field.FileMeta = &FileMeta{Kind: kind, Thumbnail: thumb}
 		}
-		if err := n.typeNestedField(nestedTypeOwner{name: exportName(name), dto: isDTOName(name), top: true}, fLabel, val, &field); err != nil {
+		// The fields of every operation type — input, output, a cue/api
+		// definition used as a field type — get inline types and domain
+		// merges; a cue/domain entity only when named like one (backlog 89).
+		if err := n.typeNestedField(nestedTypeOwner{name: exportName(name), dto: operationType || isDTOName(name), top: true}, fLabel, val, &field); err != nil {
 			return entity, err
 		}
 		if strings.HasSuffix(name, "Request") {

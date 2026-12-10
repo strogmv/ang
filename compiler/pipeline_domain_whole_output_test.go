@@ -3,6 +3,7 @@ package compiler_test
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -288,6 +289,82 @@ GetQuote: {
 			if got, want := fieldNames(e), "id:string,total:float64,note:string"; got != want {
 				t.Errorf("Wrapped = %s, want %s", got, want)
 			}
+		}
+	}
+}
+
+// A cue/api definition used as a field type (#Card) is typed like an
+// operation's own output (backlog 89): its objects and maps get their shapes,
+// domain.#X & {…} keeps the definition's fields (item 58), and its nested
+// types are entities, so the domain package and the SDK declare them (go
+// build and tsc failed on []CardLinesItem; objects were any in TypeScript).
+func TestPipelineTypesNestedFieldsOfAPIDefinitions(t *testing.T) {
+	entities, _, err := runPipelineFiles(t, map[string]string{
+		"cue.mod/module.cue":   "module: \"example.com/app\"\nlanguage: version: \"v0.9.0\"\n",
+		"cue/domain/quote.cue": "package domain\n\n#QuoteView: {\n\t@dto(only=\"true\")\n\tid:    string\n\ttotal: float\n}\n",
+		"cue/api/cards.cue": `package api
+
+import "example.com/app/cue/domain"
+
+#Card: {
+	title: string
+	meta: {color: string, size: int}
+	lines: [...{sku: string, qty: int}]
+	quotes: [...domain.#QuoteView & {extra: string}]
+	quote: domain.#QuoteView & {extra: string}
+	byKey: [string]: {n: int}
+}
+
+GetCards: {
+	service: "cards"
+	input: {id: string}
+	output: {cards: [...#Card]}
+}
+`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]normalizer.Entity{}
+	for _, e := range entities {
+		byName[e.Name] = e
+	}
+	card, ok := byName["Card"]
+	if !ok {
+		t.Fatal("#Card is not registered")
+	}
+	names := func(fs []normalizer.Field) []string {
+		var out []string
+		for _, f := range fs {
+			out = append(out, f.Name)
+		}
+		return out
+	}
+	for field, want := range map[string]string{"meta": "CardMeta", "quote": "CardQuote", "byKey": "map[string]CardByKeyValue"} {
+		if f := fieldByName(card.Fields, field); f == nil || normalizer.FieldShape(*f) != want {
+			t.Errorf("Card.%s shape = %v, want %s", field, f, want)
+		}
+	}
+	if got := names(fieldByName(card.Fields, "quote").ItemFields); !reflect.DeepEqual(got, []string{"id", "total", "extra"}) {
+		t.Errorf("Card.quote fields = %v, want the definition's and extra", got)
+	}
+	for item, want := range map[string][]string{
+		"CardLinesItem":  {"sku", "qty"},
+		"CardQuotesItem": {"id", "total", "extra"},
+		"CardMeta":       {"color", "size"},
+		"CardQuote":      {"id", "total", "extra"},
+		"CardByKeyValue": {"n"},
+	} {
+		e, ok := byName[item]
+		if !ok {
+			t.Errorf("%s is not an entity: nothing declares it", item)
+			continue
+		}
+		if got := names(e.Fields); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s fields = %v, want %v", item, got, want)
+		}
+		if e.Metadata["dto"] != true {
+			t.Errorf("%s is not a DTO: %v", item, e.Metadata)
 		}
 	}
 }
