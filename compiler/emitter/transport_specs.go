@@ -12,6 +12,7 @@ import (
 
 	"github.com/strogmv/ang/angir/ir"
 	"github.com/strogmv/ang/angir/normalizer"
+	"github.com/strogmv/ang/compiler/rawbody"
 )
 
 // OpenAPIEndpoint is one operation of the document.
@@ -49,54 +50,73 @@ type OpenAPIPath struct {
 	Endpoints []OpenAPIEndpoint
 }
 
-// EmitOpenAPI generates api/openapi.yaml.
+// EmitOpenAPI generates api/openapi.yaml with the default auth definition.
 func (e *Emitter) EmitOpenAPI(irEndpoints []ir.Endpoint, irServices []ir.Service, irErrors []ir.Error, irEntities []ir.Entity, project *normalizer.ProjectDef) error {
-	return e.EmitOpenAPIFromNormalizerTypes(
-		IREndpointsToNormalizer(irEndpoints),
-		IRServicesToNormalizer(irServices),
-		IRErrorsToNormalizer(irErrors),
-		IREntitiesToNormalizer(irEntities),
-		project,
-		e.outDir("api", "openapi.yaml"),
-	)
+	return e.EmitOpenAPIFromIR(&ir.Schema{Endpoints: irEndpoints, Services: irServices, Errors: irErrors, Entities: irEntities}, project, nil)
 }
 
-// EmitOpenAPIFromNormalizerTypes generates the OpenAPI document (format
-// OpenAPIFormat) from already-normalized types; entities are the domain
-// entities fields may reference. outPath "" is OutputDir/api/openapi.yaml.
-func (e *Emitter) EmitOpenAPIFromNormalizerTypes(endpoints []normalizer.Endpoint, services []normalizer.Service, errors []normalizer.ErrorDef, entities []normalizer.Entity, project *normalizer.ProjectDef, outPath string) error {
-	if outPath == "" {
-		outPath = e.outDir("api", "openapi.yaml")
+// RenderOpenAPI is api/openapi.yaml (format OpenAPIFormat) for schema, the
+// one document `ang build`, `ang build --openapi` and `ang openapi` write.
+// auth is the project's auth definition: the handlers whose generated code
+// the document reads (WebSocket handshakes, uploads, raw bodies) are
+// rendered with it.
+func (e *Emitter) RenderOpenAPI(schema *ir.Schema, project *normalizer.ProjectDef, auth *normalizer.AuthDef) ([]byte, error) {
+	if schema == nil {
+		schema = &ir.Schema{}
 	}
-
-	tmplPath := "templates/openapi.tmpl"
-	tmplContent, err := ReadTemplateByPath(tmplPath)
+	endpoints := IREndpointsToNormalizer(schema.Endpoints)
+	services := IRServicesToNormalizer(schema.Services)
+	methods := methodsByService(services)
+	wanted := map[string]bool{}
+	for _, ep := range endpoints {
+		method := methods[ep.ServiceName][ep.RPC]
+		if strings.EqualFold(ep.Method, "WS") || requestBodyEncoding(ep) == "multipart_form" || rawbody.Passthrough(method, ep.Path) {
+			wanted[ep.RPC] = true
+		}
+	}
+	wires, err := e.handlerWires(schema, auth, wanted)
 	if err != nil {
-		return fmt.Errorf("read template: %w", err)
+		return nil, err
 	}
-	funcMap := e.getSharedFuncMap()
-	funcMap["YAMLQuote"] = strconv.Quote
-	t, err := template.New("openapi").Funcs(funcMap).Parse(string(tmplContent))
-	if err != nil {
-		return fmt.Errorf("parse template: %w", err)
-	}
+	return e.renderOpenAPI(endpoints, methods, IRErrorsToNormalizer(schema.Errors), IREntitiesToNormalizer(schema.Entities), project, wires)
+}
 
-	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
-		return fmt.Errorf("mkdir: %w", err)
-	}
-
-	errMap := make(map[string]normalizer.ErrorDef)
-	for _, e := range errors {
-		errMap[e.Name] = e
-	}
-
-	methodsByService := make(map[string]map[string]normalizer.Method)
+func methodsByService(services []normalizer.Service) map[string]map[string]normalizer.Method {
+	out := make(map[string]map[string]normalizer.Method)
 	for _, svc := range services {
 		methods := make(map[string]normalizer.Method)
 		for _, m := range svc.Methods {
 			methods[m.Name] = m
 		}
-		methodsByService[svc.Name] = methods
+		out[svc.Name] = methods
+	}
+	return out
+}
+
+// requestBodyEncoding is the endpoint's request_body ("multipart_form", or ""
+// for JSON).
+func requestBodyEncoding(ep normalizer.Endpoint) string {
+	v, _ := ep.Metadata["request_body"].(string)
+	return strings.TrimSpace(v)
+}
+
+// renderOpenAPI renders the document; entities are the domain entities
+// fields may reference, wires what the handlers read (handlerWires).
+func (e *Emitter) renderOpenAPI(endpoints []normalizer.Endpoint, methodsByService map[string]map[string]normalizer.Method, errors []normalizer.ErrorDef, entities []normalizer.Entity, project *normalizer.ProjectDef, wires map[string]handlerWire) ([]byte, error) {
+	tmplContent, err := ReadTemplateByPath("templates/openapi.tmpl")
+	if err != nil {
+		return nil, fmt.Errorf("read template: %w", err)
+	}
+	funcMap := e.getSharedFuncMap()
+	funcMap["YAMLQuote"] = strconv.Quote
+	t, err := template.New("openapi").Funcs(funcMap).Parse(string(tmplContent))
+	if err != nil {
+		return nil, fmt.Errorf("parse template: %w", err)
+	}
+
+	errMap := make(map[string]normalizer.ErrorDef)
+	for _, e := range errors {
+		errMap[e.Name] = e
 	}
 
 	doc := newOpenAPIDoc(entities)
@@ -124,7 +144,7 @@ func (e *Emitter) EmitOpenAPIFromNormalizerTypes(endpoints []normalizer.Endpoint
 				oe.ErrorDefs = append(oe.ErrorDefs, def)
 			}
 		}
-		wire := doc.operation(ep, method, websocket)
+		wire := doc.operation(ep, method, websocket, wires[ep.RPC])
 		oe.Parameters, oe.Inject, oe.Body = wire.Parameters, wire.Inject, wire.Body
 		if wire.BodySchema != "" {
 			if _, seen := bodies[wire.BodySchema]; !seen {
@@ -155,7 +175,7 @@ func (e *Emitter) EmitOpenAPIFromNormalizerTypes(endpoints []normalizer.Endpoint
 	}
 	doc.flushEntities()
 	if doc.err != nil {
-		return doc.err
+		return nil, doc.err
 	}
 	var entityTypes []string
 	for name := range doc.schemas {
@@ -202,14 +222,9 @@ func (e *Emitter) EmitOpenAPIFromNormalizerTypes(endpoints []normalizer.Endpoint
 		CompilerHash: e.CompilerHash,
 	}
 	if err := t.Execute(&buf, ctx); err != nil {
-		return fmt.Errorf("execute template: %w", err)
+		return nil, fmt.Errorf("execute template: %w", err)
 	}
-
-	if err := WriteFileIfChanged(outPath, buf.Bytes(), 0o644); err != nil {
-		return fmt.Errorf("write file: %w", err)
-	}
-	logGenerated("Generated OpenAPI Spec: %s\n", outPath)
-	return nil
+	return buf.Bytes(), nil
 }
 
 func hasErrorStatus(defs []normalizer.ErrorDef, status int) bool {

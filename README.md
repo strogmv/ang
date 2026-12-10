@@ -39,7 +39,7 @@ ANG is designed from the ground up to work seamlessly with AI coding agents:
 - **Validation at Compile Time:** Errors caught early, before runtime — AI gets immediate feedback
 
 ### What’s new (0.1.127)
-- **`ang openapi` — Standalone OpenAPI:** generates `openapi.yaml` without a full build — useful in CI docs pipelines and frontend integration.
+- **`ang openapi` — Standalone OpenAPI:** writes the `openapi.yaml` the build writes, byte for byte, without generating code — useful in CI docs pipelines and frontend integration.
 - **`ang sdk version|patch|minor|major` — Version management:** bump semver in `cue/project/project.cue` from CLI, ready for CI/CD automation.
 - **`ang ops vet --fix` — Auto-fix:** applies safe structured fixes (typos in action names, missing timeout, etc.) to `cue/api/*.cue` automatically.
 - **`ang ops vet --explain` — Inline explain:** outputs `ang/diags/v2` with embedded Fix/ActionRef/SchemaRef per diagnostic for AI consumption.
@@ -326,7 +326,7 @@ cd tests && npm install && npm run test:e2e
 *   `ang hash` — Print CUE/templates hash for deterministic traceability
 *   `ang mcp` — Run MCP server over stdio
 *   `ang lsp --stdio` — Run ANG language server (MVP diagnostics)
-*   `ang openapi [--out file] [--stdout]` — Generate OpenAPI spec without a full build (fast, CI-friendly)
+*   `ang openapi [--out file] [--stdout]` — Write the build's OpenAPI document without generating code (CI-friendly)
 *   `ang sdk version` — Show current version from `cue/project/project.cue`
 *   `ang sdk patch|minor|major` — Bump semver in `cue/project/project.cue`
 

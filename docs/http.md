@@ -321,6 +321,25 @@ gate in docs/commands.md).
 - The body of a POST/PUT/PATCH/DELETE is `<Op>Request` with the remaining
   fields, `required: true` when one of them is; an operation without such
   fields has no body. A raw-body passthrough is the body field's own schema
-  with `x-ang-field` naming it.
+  with `x-ang-field` naming it, as `application/json` and, since the handler
+  takes a form too (payment webhooks), `application/x-www-form-urlencoded`
+  (string values). An upload (`request_body: "multipart_form"`) is
+  `<Op>Request` as JSON or a `multipart/form-data` form: the `file` part
+  (`format: binary`, required) and the text fields the handler reads that the
+  request has.
 - A WebSocket is the GET that upgrades: `x-ang-websocket: true`, the path
-  parameters, a `101` answer.
+  parameters, the query parameters the handshake reads (optional strings:
+  `token`, `auth_session`, a live room's `live` and `since`), a `101` answer.
+
+The content types and handshake parameters are read from the generated
+handlers themselves: the operations that need it are rendered with the
+project's templates and auth into a scratch directory and parsed (the
+handler and every package function it calls: `r.URL.Query().Get`,
+`r.FormFile`, `r.FormValue`, the form content type), so the document follows
+the templates — a parameter the handshake stops reading leaves the document,
+and the contract gate reports it. `ang build`, `ang build --openapi` and `ang
+openapi` write one document.
+
+Two operations on one route (the same method — a WebSocket is a GET — and
+path up to its parameter names) or with operationIds that differ only in case
+stop the build with `OPERATION_CONFLICT` (docs/error_codes.md).

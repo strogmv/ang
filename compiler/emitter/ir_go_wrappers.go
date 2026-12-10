@@ -1,6 +1,8 @@
 package emitter
 
 import (
+	"fmt"
+
 	"github.com/strogmv/ang/angir/ir"
 	"github.com/strogmv/ang/angir/normalizer"
 )
@@ -124,14 +126,18 @@ func (e *Emitter) EmitMicroservicesFromIR(schema *ir.Schema, wsServices map[stri
 	return e.EmitMicroservices(schema.Services, wsServices, auth)
 }
 
-func (e *Emitter) EmitOpenAPIFromIR(schema *ir.Schema, project *normalizer.ProjectDef) error {
-	return e.EmitOpenAPI(
-		schema.Endpoints,
-		schema.Services,
-		schema.Errors,
-		schema.Entities,
-		project,
-	)
+// EmitOpenAPIFromIR writes api/openapi.yaml under OutputDir (RenderOpenAPI).
+func (e *Emitter) EmitOpenAPIFromIR(schema *ir.Schema, project *normalizer.ProjectDef, auth *normalizer.AuthDef) error {
+	data, err := e.RenderOpenAPI(schema, project, auth)
+	if err != nil {
+		return err
+	}
+	outPath := e.outDir("api", "openapi.yaml")
+	if err := WriteFileIfChanged(outPath, data, 0o644); err != nil {
+		return fmt.Errorf("write file: %w", err)
+	}
+	logGenerated("Generated OpenAPI Spec: %s\n", outPath)
+	return nil
 }
 
 func (e *Emitter) EmitAsyncAPIFromIR(schema *ir.Schema, project *normalizer.ProjectDef) error {

@@ -33,5 +33,6 @@ func (SharedPlugin) RegisterSteps(registry *generator.StepRegistry, ctx BuildCon
 		Em:         ctx.Emitter,
 		IRSchema:   ctx.IRSchema,
 		ProjectDef: ctx.Project,
+		AuthDef:    ctx.Auth,
 	})
 }

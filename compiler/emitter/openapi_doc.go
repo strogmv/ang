@@ -41,13 +41,20 @@ type OpenAPISchema struct {
 	Lines []string
 }
 
-// OpenAPIBody is an operation's request body: Lines are its JSON media type
-// (schema: …). Field is the raw-body input field the whole body fills
-// (x-ang-field), "" for a JSON object of the body fields.
+// OpenAPIBody is an operation's request body: the content types it may come
+// in. Field is the raw-body input field the whole body fills (x-ang-field),
+// "" for an object of the body fields.
 type OpenAPIBody struct {
 	Required bool
-	Lines    []string
+	Media    []OpenAPIMedia
 	Field    string
+}
+
+// OpenAPIMedia is one content type of a body: Lines are its media type
+// object (schema: …).
+type OpenAPIMedia struct {
+	Type  string
+	Lines []string
 }
 
 func newOpenAPIDoc(entities []normalizer.Entity) *openAPIDoc {
@@ -293,8 +300,9 @@ type openAPIOperation struct {
 }
 
 // operation describes ep's inputs as they travel. method is the endpoint's
-// service method (zero when the endpoint has none).
-func (d *openAPIDoc) operation(ep normalizer.Endpoint, method normalizer.Method, websocket bool) openAPIOperation {
+// service method (zero when the endpoint has none); wire is what its
+// generated handler reads besides the inputs (handlerWires).
+func (d *openAPIDoc) operation(ep normalizer.Endpoint, method normalizer.Method, websocket bool, wire handlerWire) openAPIOperation {
 	var op openAPIOperation
 	input := method.Input
 	isGet := strings.EqualFold(ep.Method, "GET")
@@ -311,6 +319,15 @@ func (d *openAPIDoc) operation(ep normalizer.Endpoint, method normalizer.Method,
 			}
 		}
 		op.Parameters = append(op.Parameters, append([]string{"- in: path", "  name: " + yamlName(param), "  required: true"}, indentLines(keyed("schema", schema), "  ")...))
+	}
+	if websocket {
+		// What the handshake reads from the query (a token, a live room's
+		// ?live=1&since=…): optional strings, read from the generated code.
+		for _, name := range wire.Query {
+			if !pathParamNamed(ep.Path, name) {
+				op.Parameters = append(op.Parameters, []string{"- in: query", "  name: " + yamlName(name), "  schema:", "    type: string"})
+			}
+		}
 	}
 	paginated := isGet && ep.Pagination != nil && (ep.Pagination.Type == "offset" || ep.Pagination.Type == "cursor")
 	for _, f := range input.Fields {
@@ -336,10 +353,16 @@ func (d *openAPIDoc) operation(ep normalizer.Endpoint, method normalizer.Method,
 		return op
 	}
 	if rawbody.Passthrough(method, ep.Path) {
-		// The handler decodes the body into the raw-body field itself.
+		// The handler decodes the body into the raw-body field itself, or
+		// leaves a form-encoded one to the operation (payment webhooks).
 		for _, f := range op.BodyFields {
 			if strings.EqualFold(f.Name, rawbody.FieldName) {
-				op.Body = &OpenAPIBody{Required: true, Lines: keyed("schema", d.fieldSchema(f)), Field: yamlName(JSONName(f.Name))}
+				op.Body = &OpenAPIBody{Required: true, Field: yamlName(JSONName(f.Name)),
+					Media: []OpenAPIMedia{{Type: "application/json", Lines: keyed("schema", d.fieldSchema(f))}}}
+				if wire.FormURLEncoded {
+					op.Body.Media = append(op.Body.Media, OpenAPIMedia{Type: formURLEncoded,
+						Lines: []string{"schema:", "  type: object", "  additionalProperties:", "    type: string"}})
+				}
 			}
 		}
 		op.BodyFields = nil
@@ -347,14 +370,56 @@ func (d *openAPIDoc) operation(ep normalizer.Endpoint, method normalizer.Method,
 	}
 	if len(op.BodyFields) > 0 && input.Name != "" {
 		op.BodySchema = input.Name
-		op.Body = &OpenAPIBody{Lines: []string{"schema:", "  $ref: '#/components/schemas/" + input.Name + "'"}}
+		op.Body = &OpenAPIBody{Media: []OpenAPIMedia{{Type: "application/json", Lines: []string{"schema:", "  $ref: '#/components/schemas/" + input.Name + "'"}}}}
 		for _, f := range op.BodyFields {
 			if openAPIRequired(f) {
 				op.Body.Required = true
 			}
 		}
 	}
+	if len(wire.FormFiles) > 0 {
+		// An upload (request_body: multipart_form) also takes a form: its
+		// file parts and the text fields the handler reads into the request.
+		if op.Body == nil {
+			op.Body = &OpenAPIBody{}
+		}
+		op.Body.Required = true
+		op.Body.Media = append(op.Body.Media, OpenAPIMedia{Type: "multipart/form-data", Lines: multipartLines(wire, op.BodyFields)})
+	}
 	return op
+}
+
+// multipartLines is the schema of a multipart form: the file parts (binary,
+// required) and the text fields the handler reads that the request has.
+func multipartLines(wire handlerWire, bodyFields []normalizer.Field) []string {
+	lines := []string{"schema:", "  type: object", "  properties:"}
+	for _, part := range wire.FormFiles {
+		lines = append(lines, "    "+yamlName(part)+":", "      type: string", "      format: binary")
+	}
+	for _, f := range bodyFields {
+		name := JSONName(f.Name)
+		for _, key := range wire.FormFields {
+			if strings.EqualFold(key, name) {
+				lines = append(lines, "    "+yamlName(name)+":", "      type: string")
+				break
+			}
+		}
+	}
+	lines = append(lines, "  required:")
+	for _, part := range wire.FormFiles {
+		lines = append(lines, "    - "+yamlName(part))
+	}
+	return lines
+}
+
+// pathParamNamed: the path has a {name} parameter (case aside).
+func pathParamNamed(path, name string) bool {
+	for _, param := range pathParams(path) {
+		if strings.EqualFold(param, name) {
+			return true
+		}
+	}
+	return false
 }
 
 // pathParamMatches is the handler's rule (ParamForField): a path parameter

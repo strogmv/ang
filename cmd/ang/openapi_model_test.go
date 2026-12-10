@@ -1,17 +1,16 @@
 package main
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 
+	"github.com/strogmv/ang/angir/ir"
 	"github.com/strogmv/ang/angir/normalizer"
 	"github.com/strogmv/ang/compiler/emitter"
 )
 
 // shopAPIModel is a small API with every input source and every field shape
 // the OpenAPI document describes: path, query (plain, typed @query,
-// pagination), header, auth-injected and raw-body inputs; entity, list of entities,
+// pagination), header, auth-injected, raw-body and multipart inputs; entity, list of entities,
 // any, map, inline object and list of inline objects outputs; snake_case
 // and ...ID field names; a secret and a DTO-only entity field; a WebSocket
 // room and a DELETE whose only input is its path.
@@ -113,6 +112,11 @@ func shopAPIModel() ([]normalizer.Endpoint, []normalizer.Service, []normalizer.E
 				Output: normalizer.Entity{Name: "ReceiveWebhookResponse", Fields: []normalizer.Field{{Name: "ok", Type: "bool"}}},
 			},
 			{
+				Name:   "UploadDocument",
+				Input:  normalizer.Entity{Name: "UploadDocumentRequest", Fields: []normalizer.Field{str("companyID"), optional(str("name")), optional(str("fileBase64")), str("ownerId")}},
+				Output: normalizer.Entity{Name: "UploadDocumentResponse", Fields: []normalizer.Field{{Name: "ok", Type: "bool"}}},
+			},
+			{
 				Name:   "StreamCompany",
 				Input:  normalizer.Entity{Name: "StreamCompanyRequest", Fields: []normalizer.Field{str("companyID"), str("userID")}},
 				Output: normalizer.Entity{Name: "StreamCompanyResponse"},
@@ -131,6 +135,8 @@ func shopAPIModel() ([]normalizer.Endpoint, []normalizer.Service, []normalizer.E
 		jwt(normalizer.Endpoint{Method: "DELETE", Path: "/companies/{companyId}", ServiceName: "Shop", RPC: "DeleteCompany"}),
 		jwt(normalizer.Endpoint{Method: "WS", Path: "/ws/companies/{companyId}", ServiceName: "Shop", RPC: "StreamCompany"}),
 		{Method: "POST", Path: "/webhooks/{provider}", ServiceName: "Shop", RPC: "ReceiveWebhook"},
+		jwt(normalizer.Endpoint{Method: "POST", Path: "/companies/{companyId}/documents", ServiceName: "Shop", RPC: "UploadDocument",
+			Metadata: map[string]any{"request_body": "multipart_form"}}),
 	}
 	return endpoints, services, entities
 }
@@ -144,13 +150,18 @@ func emitShopOpenAPI(t *testing.T) []byte {
 
 func emitOpenAPIFor(t *testing.T, endpoints []normalizer.Endpoint, services []normalizer.Service, entities []normalizer.Entity) []byte {
 	t.Helper()
-	root := t.TempDir()
-	out := filepath.Join(root, "api", "openapi.yaml")
-	em := emitter.New(root, root, "templates")
-	if err := em.EmitOpenAPIFromNormalizerTypes(endpoints, services, nil, entities, nil, out); err != nil {
-		t.Fatal(err)
+	// The build's path: the model as IR, the IR rendered.
+	schema := &ir.Schema{}
+	for _, ep := range endpoints {
+		schema.Endpoints = append(schema.Endpoints, ir.ConvertEndpoint(ep))
 	}
-	data, err := os.ReadFile(out)
+	for _, svc := range services {
+		schema.Services = append(schema.Services, ir.ConvertService(svc))
+	}
+	for _, ent := range entities {
+		schema.Entities = append(schema.Entities, ir.ConvertEntity(ent))
+	}
+	data, err := emitter.New(t.TempDir(), "", "templates").RenderOpenAPI(schema, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

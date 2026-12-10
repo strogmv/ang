@@ -194,6 +194,33 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
+  /companies/{companyId}/documents:
+    post:
+      summary: UploadDocument
+      operationId: UploadDocument
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UploadDocumentRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadDocumentResponse'
+        '401':
+          description: Unauthorized
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+      security:
+        - bearerAuth: []
 
 components:
   schemas:
@@ -368,6 +395,27 @@ components:
       required:
         - ok
         - company
+    UploadDocumentRequest:
+      type: object
+      properties:
+        companyid:
+          type: string
+        name:
+          type: string
+        filebase64:
+          type: string
+        ownerid:
+          type: string
+      required:
+        - companyid
+        - ownerid
+    UploadDocumentResponse:
+      type: object
+      properties:
+        ok:
+          type: boolean
+      required:
+        - ok
     GetCompanyResponseLinesItem:
       type: object
       properties:

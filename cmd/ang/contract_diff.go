@@ -128,6 +128,8 @@ func diffOpenAPIContracts(previous, current []byte) (openAPIContractDiff, error)
 			continue
 		}
 		diffOpenAPIParameters(key, oldOp, newOp, breaking, addition)
+		diffOpenAPIBodies(key, oldOp.body, newOp.body, breaking, addition)
+		diffOpenAPIResponses(key, oldOp.responses, newOp.responses, breaking, addition)
 	}
 	diffOpenAPISchemas(before.schemas, after.schemas, uses, breaking, addition)
 
@@ -167,6 +169,18 @@ type contractOperation struct {
 	method    string
 	websocket bool                     // x-ang-websocket
 	params    map[string]contractParam // by parameterKey
+	// body is the request body (nil: none), responses the media types of
+	// its successful answers ("200 application/json" → signature). Not read
+	// for a format-1 comparison: format 1 wrote every body as JSON.
+	body      *contractBody
+	responses map[string]string
+}
+
+// contractBody is a request body: whether it must be sent and the content
+// types it may come in (media type → schema signature).
+type contractBody struct {
+	required bool
+	media    map[string]string
 }
 
 type contractParam struct {
@@ -178,16 +192,24 @@ type contractParam struct {
 	// or type (legacy); those are not judged.
 	requiredUnknown bool
 	sig             string // "" = type unknown
+	format          string // schemaFormat; not read for a format-1 comparison
 }
 
 type contractSchema struct {
 	properties map[string]contractProperty // by propertyKey
 	synthetic  bool                        // rebuilt for a format-1 comparison
+	// inline: the object schema of one content type of a body or an
+	// answer (a multipart form), named "<operation> <media>"; the body and
+	// response comparisons report it coming and going, its fields are
+	// judged here as it travels.
+	inline schemaUse
 }
 
 type contractProperty struct {
 	name     string
 	sig      string // "" = type unknown
+	format   string // schemaFormat; not read for a format-1 comparison
+	nullable bool
 	required bool
 	// rebuilt: a format-1 request field that format 2 lists as a
 	// parameter or as x-ang-inject (legacy); its required flag is unknown.
@@ -239,21 +261,7 @@ func readOpenAPIContract(doc map[string]any, format int, legacy bool) openAPICon
 			continue // format 1 wrote entities as strings, it had no schema for them
 		}
 		schema, _ := raw.(map[string]any)
-		required := map[string]bool{}
-		if list, ok := schema["required"].([]any); ok {
-			for _, item := range list {
-				if field, ok := item.(string); ok {
-					required[contractKey(field, legacy)] = true
-				}
-			}
-		}
-		out := contractSchema{properties: map[string]contractProperty{}}
-		properties, _ := schema["properties"].(map[string]any)
-		for field, definition := range properties {
-			key := contractKey(field, legacy)
-			out.properties[key] = contractProperty{name: field, sig: schemaSignature(definition, legacy, entities), required: required[key]}
-		}
-		contract.schemas[name] = out
+		contract.schemas[name] = readContractSchema(schema, legacy, entities)
 	}
 
 	paths, _ := doc["paths"].(map[string]any)
@@ -275,6 +283,11 @@ func readOpenAPIContract(doc map[string]any, format int, legacy bool) openAPICon
 			for key, param := range readParameters(fields["parameters"], legacy, entities) {
 				op.params[key] = param
 			}
+			if !legacy {
+				operation := strings.ToUpper(method) + " " + path
+				op.body = readContractBody(&contract, operation, fields["requestBody"], entities)
+				op.responses = readContractResponses(&contract, operation, fields["responses"], entities)
+			}
 			if rebuild && op.websocket {
 				contract.websockets = append(contract.websockets, op.id)
 				continue
@@ -286,6 +299,79 @@ func readOpenAPIContract(doc map[string]any, format int, legacy bool) openAPICon
 		}
 	}
 	return contract
+}
+
+// readContractSchema reads an object schema's fields.
+func readContractSchema(schema map[string]any, legacy bool, entities map[string]bool) contractSchema {
+	required := map[string]bool{}
+	if list, ok := schema["required"].([]any); ok {
+		for _, item := range list {
+			if field, ok := item.(string); ok {
+				required[contractKey(field, legacy)] = true
+			}
+		}
+	}
+	out := contractSchema{properties: map[string]contractProperty{}}
+	properties, _ := schema["properties"].(map[string]any)
+	for field, definition := range properties {
+		key := contractKey(field, legacy)
+		prop := contractProperty{name: field, sig: schemaSignature(definition, legacy, entities), required: required[key]}
+		if !legacy {
+			prop.format = schemaFormat(definition)
+			if def, ok := definition.(map[string]any); ok {
+				prop.nullable = def["nullable"] == true
+			}
+		}
+		out.properties[key] = prop
+	}
+	return out
+}
+
+// readContractContent reads a content map (media type → media type object)
+// as signatures, prefix + media type as key. An inline object schema (a
+// multipart form) becomes the inline schema "<operation> <key>".
+func readContractContent(contract *openAPIContract, operation, prefix string, node any, use schemaUse, entities map[string]bool) map[string]string {
+	content, _ := node.(map[string]any)
+	out := map[string]string{}
+	for media, raw := range content {
+		object, _ := raw.(map[string]any)
+		key := prefix + media
+		out[key] = schemaSignature(object["schema"], false, entities)
+		if schema, ok := object["schema"].(map[string]any); ok && schema["$ref"] == nil {
+			if _, hasFields := schema["properties"].(map[string]any); hasFields {
+				inline := readContractSchema(schema, false, entities)
+				inline.inline = use
+				contract.schemas[operation+" "+key] = inline
+			}
+		}
+	}
+	return out
+}
+
+func readContractBody(contract *openAPIContract, operation string, node any, entities map[string]bool) *contractBody {
+	body, ok := node.(map[string]any)
+	if !ok {
+		return nil
+	}
+	required, _ := body["required"].(bool)
+	return &contractBody{required: required, media: readContractContent(contract, operation, "", body["content"], useRequest, entities)}
+}
+
+// readContractResponses reads the successful answers (2xx, and 101 of a
+// WebSocket): "<code> <media type>" → signature.
+func readContractResponses(contract *openAPIContract, operation string, node any, entities map[string]bool) map[string]string {
+	responses, _ := node.(map[string]any)
+	out := map[string]string{}
+	for code, raw := range responses {
+		if !strings.HasPrefix(code, "2") && code != "101" {
+			continue
+		}
+		response, _ := raw.(map[string]any)
+		for key, sig := range readContractContent(contract, operation, code+" ", response["content"], useResponse, entities) {
+			out[key] = sig
+		}
+	}
+	return out
 }
 
 func readParameters(node any, legacy bool, entities map[string]bool) map[string]contractParam {
@@ -300,6 +386,9 @@ func readParameters(node any, legacy bool, entities map[string]bool) map[string]
 		}
 		required, _ := param["required"].(bool)
 		p := contractParam{in: in, name: name, field: name, required: required, sig: schemaSignature(param["schema"], legacy, entities)}
+		if !legacy {
+			p.format = schemaFormat(param["schema"])
+		}
 		if field, ok := param["x-ang-field"].(string); ok && field != "" {
 			p.field = field
 		}
@@ -415,6 +504,53 @@ func schemaSignature(node any, legacy bool, entities map[string]bool) string {
 	return typeName
 }
 
+// schemaFormat is a schema's format ("" for none); an array's is its items'
+// as "[]<format>", a map's its values' as "map[<format>]".
+func schemaFormat(node any) string {
+	schema, ok := node.(map[string]any)
+	if !ok {
+		return ""
+	}
+	if all, ok := schema["allOf"].([]any); ok && len(all) == 1 {
+		return schemaFormat(all[0])
+	}
+	switch schema["type"] {
+	case "array":
+		if inner := schemaFormat(schema["items"]); inner != "" {
+			return "[]" + inner
+		}
+		return ""
+	case "object":
+		if inner := schemaFormat(schema["additionalProperties"]); inner != "" {
+			return "map[" + inner + "]"
+		}
+		return ""
+	}
+	format, _ := schema["format"].(string)
+	return format
+}
+
+func formatName(format string) string {
+	if format == "" {
+		return "none"
+	}
+	return format
+}
+
+// formatChangeBreaks: a request that may carry less (a format added or
+// changed) and an answer that may carry more (a format dropped or changed)
+// break a client.
+func formatChangeBreaks(old, now string, use schemaUse) bool {
+	switch {
+	case old != "" && now != "":
+		return true
+	case old == "":
+		return use&useRequest != 0
+	default:
+		return use&useResponse != 0
+	}
+}
+
 // schemaUse says where a schema travels: in requests (body, parameters), in
 // responses, or both.
 type schemaUse uint8
@@ -513,6 +649,12 @@ func diffOpenAPIParameters(operation string, before, after contractOperation, br
 		}
 		if old.sig != "" && now.sig != "" && old.sig != now.sig {
 			breaking(at, "changed parameter type %s %s %s (%s -> %s)", operation, now.in, now.name, old.sig, now.sig)
+		} else if old.format != now.format {
+			report := addition
+			if formatChangeBreaks(old.format, now.format, useRequest) {
+				report = func(format string, args ...any) { breaking(at, format, args...) }
+			}
+			report("changed parameter format %s %s %s (%s -> %s)", operation, now.in, now.name, formatName(old.format), formatName(now.format))
 		}
 		if !old.required && now.required && !old.requiredUnknown && !now.requiredUnknown {
 			breaking(at, "parameter became required %s %s %s", operation, now.in, now.name)
@@ -536,17 +678,22 @@ func diffOpenAPIParameters(operation string, before, after contractOperation, br
 // is judged by its name (<Op>Request, <Op>Response), else both ways.
 func diffOpenAPISchemas(before, after map[string]contractSchema, uses map[string]schemaUse, breaking changeFunc, addition func(string, ...any)) {
 	for name, newSchema := range after {
-		if _, existed := before[name]; !existed && !newSchema.synthetic {
+		if _, existed := before[name]; !existed && !newSchema.synthetic && newSchema.inline == 0 {
 			addition("added schema %s", name)
 		}
 	}
 	for name, oldSchema := range before {
 		newSchema, exists := after[name]
 		if !exists {
-			breaking(name, "removed schema %s", name)
+			if oldSchema.inline == 0 {
+				breaking(name, "removed schema %s", name)
+			}
 			continue
 		}
 		use := uses[name]
+		if oldSchema.inline != 0 {
+			use = oldSchema.inline
+		}
 		if use == 0 {
 			// A GET's inputs are parameters, so no operation references a
 			// <Op>Request a format-1 document wrote for it; ANG names both ends.
@@ -568,9 +715,30 @@ func diffOpenAPISchemas(before, after map[string]contractSchema, uses map[string
 			}
 			if old.sig != "" && now.sig != "" && old.sig != now.sig {
 				breaking(at, "changed field type %s.%s (%s -> %s)", name, now.name, old.sig, now.sig)
+			} else if old.format != now.format {
+				report := addition
+				if formatChangeBreaks(old.format, now.format, use) {
+					report = func(format string, args ...any) { breaking(at, format, args...) }
+				}
+				report("changed field format %s.%s (%s -> %s)", name, now.name, formatName(old.format), formatName(now.format))
 			}
 			if old.rebuilt || now.rebuilt {
 				continue
+			}
+			// An answer that may hold null, a request that may no longer.
+			if !old.nullable && now.nullable {
+				if use&useResponse != 0 {
+					breaking(at, "field became nullable %s.%s", name, now.name)
+				} else {
+					addition("field became nullable %s.%s", name, now.name)
+				}
+			}
+			if old.nullable && !now.nullable {
+				if use&useRequest != 0 {
+					breaking(at, "field no longer nullable %s.%s", name, now.name)
+				} else {
+					addition("field no longer nullable %s.%s", name, now.name)
+				}
 			}
 			if !old.required && now.required && use&useRequest != 0 {
 				breaking(at, "field became required %s.%s", name, now.name)
@@ -588,6 +756,68 @@ func diffOpenAPISchemas(before, after map[string]contractSchema, uses map[string
 			} else {
 				addition("added field %s.%s", name, now.name)
 			}
+		}
+	}
+}
+
+// diffOpenAPIBodies judges a request body: a client of the previous
+// contract sends what it described, so a body that goes, becomes required,
+// is another schema or no longer takes a content type breaks it.
+func diffOpenAPIBodies(operation string, before, after *contractBody, breaking changeFunc, addition func(string, ...any)) {
+	at := operation + " body"
+	switch {
+	case before == nil && after == nil:
+		return
+	case after == nil:
+		breaking(at, "removed request body %s", operation)
+		return
+	case before == nil:
+		if after.required {
+			breaking(at, "request body became required %s", operation)
+		} else {
+			addition("added request body %s", operation)
+		}
+		return
+	}
+	if !before.required && after.required {
+		breaking(at, "request body became required %s", operation)
+	}
+	if before.required && !after.required {
+		addition("request body no longer required %s", operation)
+	}
+	for media, old := range before.media {
+		now, exists := after.media[media]
+		if !exists {
+			breaking(at, "request body no longer accepts %s %s", media, operation)
+		} else if old != now {
+			breaking(at, "changed request body %s %s (%s -> %s)", operation, media, old, now)
+		}
+	}
+	for media := range after.media {
+		if _, existed := before.media[media]; !existed {
+			addition("request body accepts %s %s", media, operation)
+		}
+	}
+}
+
+// diffOpenAPIResponses judges the successful answers: a client reads what
+// the previous contract described, so a content type that goes or changes
+// schema breaks it.
+func diffOpenAPIResponses(operation string, before, after map[string]string, breaking changeFunc, addition func(string, ...any)) {
+	at := operation + " response"
+	for key, old := range before {
+		code, media, _ := strings.Cut(key, " ")
+		now, exists := after[key]
+		if !exists {
+			breaking(at, "response no longer sends %s %s %s", media, operation, code)
+		} else if old != now {
+			breaking(at, "changed response %s %s %s (%s -> %s)", operation, code, media, old, now)
+		}
+	}
+	for key := range after {
+		if _, existed := before[key]; !existed {
+			code, media, _ := strings.Cut(key, " ")
+			addition("response sends %s %s %s", media, operation, code)
 		}
 	}
 }

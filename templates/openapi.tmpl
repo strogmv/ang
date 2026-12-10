@@ -32,10 +32,12 @@ paths:
         x-ang-field: {{ .Body.Field }}
         {{- end }}
         content:
-          application/json:
-            {{- range .Body.Lines }}
+          {{- range .Body.Media }}
+          {{ .Type }}:
+            {{- range .Lines }}
             {{ . }}
             {{- end }}
+          {{- end }}
       {{- end }}
       {{- if .WebSocket }}
       x-ang-websocket: true

@@ -17,9 +17,10 @@ import (
 )
 
 // openAPIWireSchema has an input from every source (path, query, @query,
-// @header, auth.inject, body, raw body), entity and any fields, snake_case
-// and …ID names, a DELETE whose only input is its path, an injected field
-// that is also in the path, and a WebSocket room.
+// @header, auth.inject, body, raw body, multipart form), entity and any
+// fields, snake_case and …ID names, a DELETE whose only input is its path, an
+// injected field that is also in the path, and WebSocket rooms (signed-in,
+// live with an auth check, public).
 func openAPIWireSchema() *ir.Schema {
 	str := ir.TypeRef{Kind: ir.KindString}
 	boolean := ir.TypeRef{Kind: ir.KindBool}
@@ -85,6 +86,43 @@ func openAPIWireSchema() *ir.Schema {
 					Output: &ir.Entity{Name: "GetMyStatsResponse", Fields: []ir.Field{{Name: "total", Type: ir.TypeRef{Kind: ir.KindInt}}}},
 				},
 				{
+					Name: "UploadFile",
+					Input: &ir.Entity{Name: "UploadFileRequest", Fields: []ir.Field{
+						{Name: "name", Type: str, Optional: true},
+						{Name: "ownerId", Type: str},
+						{Name: "fileBase64", Type: str, Optional: true},
+						{Name: "size", Type: ir.TypeRef{Kind: ir.KindInt}, Optional: true},
+						{Name: "note", Type: str, Optional: true},
+						{Name: "userID", Type: str},
+					}},
+					Output: &ir.Entity{Name: "UploadFileResponse", Fields: []ir.Field{{Name: "ok", Type: boolean}}},
+				},
+				{
+					Name:   "CheckRoom",
+					Input:  &ir.Entity{Name: "CheckRoomRequest", Fields: []ir.Field{{Name: "roomID", Type: str}, {Name: "companyID", Type: str}}},
+					Output: &ir.Entity{Name: "CheckRoomResponse", Fields: []ir.Field{{Name: "allowed", Type: boolean}}},
+				},
+				{
+					Name:   "BuildRoomState",
+					Input:  &ir.Entity{Name: "BuildRoomStateRequest", Fields: []ir.Field{{Name: "roomID", Type: str}}},
+					Output: &ir.Entity{Name: "BuildRoomStateResponse", Fields: []ir.Field{{Name: "state", Type: str}}},
+				},
+				{
+					Name:   "ViewRoom",
+					Input:  &ir.Entity{Name: "ViewRoomRequest", Fields: []ir.Field{{Name: "state", Type: str}, {Name: "companyIds", Type: str}, {Name: "now", Type: str}}},
+					Output: &ir.Entity{Name: "ViewRoomResponse", Fields: []ir.Field{{Name: "snapshots", Type: str}, {Name: "denied", Type: str}, {Name: "refreshAt", Type: str}}},
+				},
+				{
+					Name:   "StreamRoom",
+					Input:  &ir.Entity{Name: "StreamRoomRequest", Fields: []ir.Field{{Name: "roomID", Type: str}}},
+					Output: &ir.Entity{Name: "StreamRoomResponse"},
+				},
+				{
+					Name:   "StreamNews",
+					Input:  &ir.Entity{Name: "StreamNewsRequest"},
+					Output: &ir.Entity{Name: "StreamNewsResponse"},
+				},
+				{
 					Name:   "StreamCompany",
 					Input:  &ir.Entity{Name: "StreamCompanyRequest", Fields: []ir.Field{{Name: "companyID", Type: str}, {Name: "userID", Type: str}}},
 					Output: &ir.Entity{Name: "StreamCompanyResponse"},
@@ -98,7 +136,15 @@ func openAPIWireSchema() *ir.Schema {
 			{Method: "WS", Path: "/ws/companies/{companyId}", Service: "Shop", RPC: "StreamCompany", Auth: &ir.EndpointAuth{Type: "jwt"}},
 			{Method: "POST", Path: "/webhooks/{provider}", Service: "Shop", RPC: "ReceiveWebhook"},
 			{Method: "GET", Path: "/companies/{companyId}/stats", Service: "Shop", RPC: "GetMyStats", Auth: &ir.EndpointAuth{Type: "jwt", Inject: []string{"companyId"}}},
+			{Method: "POST", Path: "/files", Service: "Shop", RPC: "UploadFile", Auth: &ir.EndpointAuth{Type: "jwt", Inject: []string{"userId"}}, Metadata: map[string]any{"request_body": "multipart_form"}},
+			{Method: "POST", Path: "/rooms/{roomId}/check", Service: "Shop", RPC: "CheckRoom", Auth: &ir.EndpointAuth{Type: "jwt"}},
+			{Method: "POST", Path: "/rooms/{roomId}/state", Service: "Shop", RPC: "BuildRoomState", Auth: &ir.EndpointAuth{Type: "jwt"}},
+			{Method: "POST", Path: "/rooms/view", Service: "Shop", RPC: "ViewRoom", Auth: &ir.EndpointAuth{Type: "jwt"}},
+			{Method: "WS", Path: "/ws/rooms/{roomId}", Service: "Shop", RPC: "StreamRoom", RoomParam: "roomId", Auth: &ir.EndpointAuth{Type: "jwt", Check: "CheckRoom"},
+				Live: &ir.LiveRoom{State: "BuildRoomState", View: "ViewRoom", Triggers: []string{"RoomChanged"}}},
+			{Method: "WS", Path: "/ws/news", Service: "Shop", RPC: "StreamNews"},
 		},
+		Events: []ir.Event{{Name: "RoomChanged", Fields: []ir.Field{{Name: "roomId", Type: str}, {Name: "at", Type: str}}}},
 	}
 }
 
@@ -110,10 +156,14 @@ type wireDoc struct {
 			Required bool   `yaml:"required"`
 			Field    string `yaml:"x-ang-field"`
 		} `yaml:"parameters"`
-		RequestBody map[string]any `yaml:"requestBody"`
-		Inject      []string       `yaml:"x-ang-inject"`
-		WebSocket   bool           `yaml:"x-ang-websocket"`
-		Responses   map[string]any `yaml:"responses"`
+		RequestBody struct {
+			Required bool                      `yaml:"required"`
+			Field    string                    `yaml:"x-ang-field"`
+			Content  map[string]map[string]any `yaml:"content"`
+		} `yaml:"requestBody"`
+		Inject    []string       `yaml:"x-ang-inject"`
+		WebSocket bool           `yaml:"x-ang-websocket"`
+		Responses map[string]any `yaml:"responses"`
 	} `yaml:"paths"`
 	Components struct {
 		Schemas map[string]struct {
@@ -133,7 +183,7 @@ func emitWireOpenAPI(t *testing.T) (string, []byte, wireDoc) {
 	if err := em.EmitServiceFromIR(schema); err != nil {
 		t.Fatal(err)
 	}
-	if err := em.EmitOpenAPIFromIR(schema, nil); err != nil {
+	if err := em.EmitOpenAPIFromIR(schema, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(filepath.Join(root, "api", "openapi.yaml"))
@@ -290,7 +340,7 @@ func TestOpenAPIListsPathParameters(t *testing.T) {
 	if !reflect.DeepEqual(item["get"].Inject, []string{"userId"}) || !reflect.DeepEqual(put.Inject, []string{"userId"}) {
 		t.Errorf("auth-injected inputs are x-ang-inject, not parameters: get %v put %v", item["get"].Inject, put.Inject)
 	}
-	if item["delete"].RequestBody != nil {
+	if item["delete"].RequestBody.Content != nil {
 		t.Errorf("a DELETE whose only input is its path has no body: %v", item["delete"].RequestBody)
 	}
 	if _, written := doc.Components.Schemas["DeleteCompanyRequest"]; written {
@@ -300,7 +350,7 @@ func TestOpenAPIListsPathParameters(t *testing.T) {
 		t.Error("a GET has no body schema: its inputs are parameters")
 	}
 	ws := doc.Paths["/ws/companies/{companyId}"]["get"]
-	if !ws.WebSocket || ws.Responses["101"] == nil || len(ws.Parameters) != 1 || ws.Parameters[0].In != "path" {
+	if !ws.WebSocket || ws.Responses["101"] == nil || len(ws.Parameters) == 0 || ws.Parameters[0].In != "path" || ws.Parameters[0].Name != "companyId" {
 		t.Errorf("a WebSocket is the GET that upgrades, with its path parameter: %+v", ws)
 	}
 	if strings.Contains(string(data), "\n    ws:\n") {
@@ -308,9 +358,8 @@ func TestOpenAPIListsPathParameters(t *testing.T) {
 	}
 	// A raw body is the body field itself, named by x-ang-field.
 	webhook := doc.Paths["/webhooks/{provider}"]["post"]
-	media, _ := webhook.RequestBody["content"].(map[string]any)["application/json"].(map[string]any)
-	if webhook.RequestBody["x-ang-field"] != "body" || len(media["schema"].(map[string]any)) != 0 {
-		t.Errorf("raw body: %v", webhook.RequestBody)
+	if schema, _ := webhook.RequestBody.Content["application/json"]["schema"].(map[string]any); webhook.RequestBody.Field != "body" || schema == nil || len(schema) != 0 {
+		t.Errorf("raw body: %+v", webhook.RequestBody)
 	}
 	if _, written := doc.Components.Schemas["ReceiveWebhookRequest"]; written {
 		t.Error("a raw body has no request schema")
@@ -320,5 +369,102 @@ func TestOpenAPIListsPathParameters(t *testing.T) {
 	stats := doc.Paths["/companies/{companyId}/stats"]["get"]
 	if len(stats.Parameters) != 1 || stats.Parameters[0].In != "path" || !reflect.DeepEqual(stats.Inject, []string{"companyId"}) {
 		t.Errorf("stats: %+v", stats)
+	}
+}
+
+func mediaTypes(content map[string]map[string]any) []string {
+	out := make([]string, 0, len(content))
+	for media := range content {
+		out = append(out, media)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Item 81 of docs/tech-debt-backlog.md: every body was application/json. An
+// upload (request_body: multipart_form) also takes multipart/form-data with
+// a "file" part and the form fields the handler reads; a raw body also takes
+// application/x-www-form-urlencoded (payment webhooks).
+func TestOpenAPIDescribesUploadAndRawBodyContentTypes(t *testing.T) {
+	t.Parallel()
+	_, data, doc := emitWireOpenAPI(t)
+	requireValidOpenAPI(t, data)
+	upload := doc.Paths["/files"]["post"].RequestBody
+	if got := mediaTypes(upload.Content); !reflect.DeepEqual(got, []string{"application/json", "multipart/form-data"}) {
+		t.Fatalf("upload content types %v", got)
+	}
+	if !upload.Required {
+		t.Error("an upload needs its file part: the body is required")
+	}
+	form, _ := upload.Content["multipart/form-data"]["schema"].(map[string]any)
+	props, _ := form["properties"].(map[string]any)
+	var names []string
+	for name := range props {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	// The handler reads the "file" part and the text fields url, name, mime,
+	// ownerType, ownerId, folderId, companyId, userId; only those the
+	// request has are kept, and userId is injected from the session.
+	if !reflect.DeepEqual(names, []string{"file", "name", "ownerId"}) {
+		t.Errorf("multipart fields %v", names)
+	}
+	if file, _ := props["file"].(map[string]any); file["type"] != "string" || file["format"] != "binary" {
+		t.Errorf("the file part is binary: %v", props["file"])
+	}
+	if !reflect.DeepEqual(form["required"], []any{"file"}) {
+		t.Errorf("the file part is required: %v", form["required"])
+	}
+	if ref, _ := upload.Content["application/json"]["schema"].(map[string]any); ref["$ref"] != "#/components/schemas/UploadFileRequest" {
+		t.Errorf("the JSON upload is the request schema: %v", ref)
+	}
+	webhook := doc.Paths["/webhooks/{provider}"]["post"].RequestBody
+	if got := mediaTypes(webhook.Content); !reflect.DeepEqual(got, []string{"application/json", "application/x-www-form-urlencoded"}) {
+		t.Errorf("raw body content types %v", got)
+	}
+	if update := doc.Paths["/companies/{companyId}"]["put"].RequestBody; !reflect.DeepEqual(mediaTypes(update.Content), []string{"application/json"}) {
+		t.Errorf("a JSON body stays JSON only: %v", mediaTypes(update.Content))
+	}
+}
+
+// Item 84: a socket's handshake reads query parameters the document did not
+// list: ?token= (a JWT), ?live=1&since=<seq> of a live room. They are read
+// from the generated handshake code, so the list follows the templates.
+func TestOpenAPIDescribesWebSocketHandshakeQuery(t *testing.T) {
+	t.Parallel()
+	_, data, doc := emitWireOpenAPI(t)
+	requireValidOpenAPI(t, data)
+	query := func(path string) []string {
+		var names []string
+		for _, p := range doc.Paths[path]["get"].Parameters {
+			if p.In == "query" {
+				if p.Required {
+					t.Errorf("%s: handshake parameter %s is optional", path, p.Name)
+				}
+				names = append(names, p.Name)
+			}
+		}
+		return names
+	}
+	has := func(names []string, name string) bool {
+		for _, n := range names {
+			if n == name {
+				return true
+			}
+		}
+		return false
+	}
+	company, room, news := query("/ws/companies/{companyId}"), query("/ws/rooms/{roomId}"), query("/ws/news")
+	if !has(company, "token") || has(company, "live") {
+		t.Errorf("a signed-in socket reads ?token=, not ?live=: %v", company)
+	}
+	if !has(room, "live") || !has(room, "since") || !has(room, "token") {
+		t.Errorf("a live room reads ?live= and ?since= too: %v", room)
+	}
+	if has(news, "live") {
+		t.Errorf("only a live room reads ?live=: %v", news)
+	}
+	if !sort.StringsAreSorted(room) {
+		t.Errorf("handshake parameters in name order: %v", room)
 	}
 }
