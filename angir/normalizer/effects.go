@@ -87,33 +87,25 @@ func (es *EffectSet) ApplyChildTags(tags []sharedeffects.SafetyTag) {
 	}
 }
 
+// ValidateStep checks a step against the flow state before it: the names its
+// expressions read (every action, as the scope walk and flowsem do) and, for
+// an action with an effects entry, its prerequisites and transaction rules.
 func ValidateStep(step FlowStep, current *EffectSet) []ValidationError {
-	logos, ok := sharedeffects.LookupLogos(step.Action)
-	if !ok {
-		return nil
-	}
 	if current == nil {
 		current = NewEffectSet()
 	}
 
 	var errs []ValidationError
-	for _, expr := range flowStepReferenceExprs(step) {
-		for _, root := range flowexpr.Roots(expr.Expr) {
-			if flowexpr.KnownRoot(root) {
-				continue
-			}
-			if current.HasVar(root) {
-				continue
-			}
-			if _, ok := expr.LocalScope[root]; ok {
-				continue
-			}
-			errs = append(errs, ValidationError{
-				Code:    "UNDECLARED_FLOW_VAR",
-				Message: fmt.Sprintf("undefined flow variable '%s' in %s arg '%s'", root, step.Action, expr.ArgName),
-				Hint:    fmt.Sprintf("Declare '%s' in the same scope before usage, or move this step inside the branch where '%s' is declared.", root, root),
-			})
-		}
+	for _, u := range flowexpr.UndeclaredNames(step.Action, step.Args, current.HasVar) {
+		errs = append(errs, ValidationError{
+			Code:    "UNDECLARED_FLOW_VAR",
+			Message: fmt.Sprintf("undefined flow variable '%s' in %s arg '%s'", u.Name, step.Action, u.Arg),
+			Hint:    fmt.Sprintf("Declare '%s' in the same scope before usage, or move this step inside the branch where '%s' is declared.", u.Name, u.Name),
+		})
+	}
+	logos, ok := sharedeffects.LookupLogos(step.Action)
+	if !ok {
+		return errs
 	}
 	for _, req := range logos.RequiresTags {
 		if !current.Tags[req] {

@@ -1,7 +1,6 @@
 package flowsem
 
 import (
-	"fmt"
 	"go/parser"
 	"go/token"
 	"math"
@@ -227,19 +226,8 @@ func ValidateWithOptions(steps []Step, opts ValidateOptions) []Issue {
 				}
 			}
 
-			for _, ref := range stepReferenceExprs(step, logos, hasLogos) {
-				for _, root := range flowexpr.Roots(ref.Expr) {
-					if flowexpr.KnownRoot(root) {
-						continue
-					}
-					if current.HasVar(root) {
-						continue
-					}
-					if _, ok := ref.LocalScope[root]; ok {
-						continue
-					}
-					out = append(out, issue(step, i+1, "UNDECLARED_FLOW_VAR", "undefined flow variable '"+root+"' in "+step.Action+" arg '"+ref.ArgName+"'", "Declare '"+root+"' in the same scope before usage, or move this step inside the branch where '"+root+"' is declared."))
-				}
+			for _, u := range flowexpr.UndeclaredNames(step.Action, step.Args, current.HasVar) {
+				out = append(out, issue(step, i+1, "UNDECLARED_FLOW_VAR", "undefined flow variable '"+u.Name+"' in "+step.Action+" arg '"+u.Arg+"'", "Declare '"+u.Name+"' in the same scope before usage, or move this step inside the branch where '"+u.Name+"' is declared."))
 			}
 
 			if hasLogos {
@@ -353,89 +341,6 @@ func validateEventStep(step Step, idx int, eventsByName map[string]EventDef) []I
 	return out
 }
 
-type refExpr struct {
-	ArgName    string
-	Expr       string
-	LocalScope map[string]struct{}
-}
-
-func stepReferenceExprs(step Step, logos sharedeffects.ActionLogos, hasLogos bool) []refExpr {
-	var out []refExpr
-	seen := map[string]struct{}{}
-	add := func(argName, expr string, local map[string]struct{}) {
-		expr = strings.TrimSpace(expr)
-		if expr == "" {
-			return
-		}
-		key := argName + "\x00" + expr
-		if _, ok := seen[key]; ok {
-			return
-		}
-		seen[key] = struct{}{}
-		out = append(out, refExpr{ArgName: argName, Expr: expr, LocalScope: local})
-	}
-	addArg := func(argName string) {
-		for _, expr := range argExpressions(step.Args[argName]) {
-			add(argName, expr, nil)
-		}
-	}
-	addMapValues := func(argName string) {
-		for _, expr := range stringMapExpressions(step.Args[argName]) {
-			add(argName, expr, nil)
-		}
-	}
-	for _, argName := range logos.RequiresVars {
-		switch argName {
-		case "args", "parts", "from":
-			for _, expr := range argExpressions(step.Args[argName]) {
-				add(argName, expr, nil)
-			}
-		case "headers", "query", "payloadMap":
-			addMapValues(argName)
-		default:
-			addArg(argName)
-		}
-	}
-	if step.Action == "flow.Call" {
-		switch raw := step.Args["args"].(type) {
-		case map[string]string:
-			for _, expr := range raw {
-				add("args", expr, nil)
-			}
-		case map[string]any:
-			for _, anyExpr := range raw {
-				add("args", strings.TrimSpace(toStringValue(anyExpr)), nil)
-			}
-		}
-	}
-	if step.Action == "list.Filter" {
-		local := map[string]struct{}{}
-		if as, _ := step.Args["as"].(string); isSimpleIdent(strings.TrimSpace(as)) {
-			local[strings.TrimSpace(as)] = struct{}{}
-		}
-		if v, _ := step.Args["condition"].(string); v != "" {
-			add("condition", v, local)
-		}
-	}
-	if !hasLogos {
-		for _, argName := range []string{"input", "from", "value", "to", "key", "data", "url", "path", "payload", "token", "claims",
-			"subject", "messageID", "reason", "signature", "secret", "actor", "company", "user", "companyID",
-			"target", "resource", "operation", "tenant", "attrs", "context", "timeout", "ttl", "deadline",
-			"event", "body", "match", "id", "prefix", "a", "b", "name", "tier", "window", "tokens", "strategy"} {
-			addArg(argName)
-		}
-		for _, argName := range []string{"args", "parts", "from"} {
-			for _, expr := range argExpressions(step.Args[argName]) {
-				add(argName, expr, nil)
-			}
-		}
-		for _, argName := range []string{"headers", "query", "payloadMap"} {
-			addMapValues(argName)
-		}
-	}
-	return out
-}
-
 func stepDeclaredVars(step Step, logos sharedeffects.ActionLogos, hasLogos bool, spec Spec, hasSpec bool) []string {
 	declared := map[string]struct{}{}
 	add := func(raw string) {
@@ -499,62 +404,6 @@ func stepDeclaredVars(step Step, logos sharedeffects.ActionLogos, hasLogos bool,
 	return out
 }
 
-func argExpressions(raw any) []string {
-	switch v := raw.(type) {
-	case string:
-		s := strings.TrimSpace(v)
-		if s == "" {
-			return nil
-		}
-		return []string{s}
-	case []string:
-		out := make([]string, 0, len(v))
-		for _, s := range v {
-			s = strings.TrimSpace(s)
-			if s != "" {
-				out = append(out, s)
-			}
-		}
-		return out
-	case []any:
-		out := make([]string, 0, len(v))
-		for _, item := range v {
-			s := strings.TrimSpace(toStringValue(item))
-			if s != "" {
-				out = append(out, s)
-			}
-		}
-		return out
-	default:
-		return nil
-	}
-}
-
-func stringMapExpressions(raw any) []string {
-	switch v := raw.(type) {
-	case map[string]string:
-		out := make([]string, 0, len(v))
-		for _, expr := range v {
-			expr = strings.TrimSpace(expr)
-			if expr != "" {
-				out = append(out, expr)
-			}
-		}
-		return out
-	case map[string]any:
-		out := make([]string, 0, len(v))
-		for _, anyExpr := range v {
-			expr := strings.TrimSpace(toStringValue(anyExpr))
-			if expr != "" {
-				out = append(out, expr)
-			}
-		}
-		return out
-	default:
-		return nil
-	}
-}
-
 func cloneValidateVars(src map[string]struct{}) map[string]struct{} {
 	dst := make(map[string]struct{}, len(src))
 	for k := range src {
@@ -593,15 +442,6 @@ func isDeclareArg(v any) bool {
 		return s == "true" || s == "1" || s == "yes"
 	default:
 		return false
-	}
-}
-
-func toStringValue(v any) string {
-	switch x := v.(type) {
-	case string:
-		return x
-	default:
-		return fmt.Sprint(v)
 	}
 }
 
