@@ -427,6 +427,13 @@ func(b *LifeBrain)seated(m LifeBrainModel,svc LifeBrainServices,id,level,activit
 }
 // SeatedPlace is the model place of a seated meal (host: purchase rules and presentation spots).
 func(m LifeBrainModel)SeatedPlace(id string)(LifeAffordance,bool){return m.seating(id)}
+// HeroSeatZMM: the height of the seat (mm over the floor) the body sits on now (phase "sit" of a seat spot of pose "sit"; not a queue,
+// not the rise, not a standing table), for the hero's drawn body: the client lowers it onto the seat (market_actor.gd _seat_lift).
+func(b LifeBrain)HeroSeatZMM(m LifeBrainModel,level string,at Cell)(int64,bool){
+ x,phase,_,ok:=b.SeatPresentation(m,level,at)
+ if !ok||phase!="sit"||x.Pose!="sit"{return 0,false}
+ return x.ZMM,true
+}
 // SeatPresentation: what an observer sees of a seated meal — the spot, "queue" / "sit" / "rise" and since when (game s).
 func(b LifeBrain)SeatPresentation(m LifeBrainModel,level string,at Cell)(LifeSpot,string,int64,bool){
  if b.Seat==""||b.Place.Kind!="seated_food"{return LifeSpot{},"",0,false}

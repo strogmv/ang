@@ -5,8 +5,10 @@ import (
 	"angelsdemons/server/internal/behavior"
 	inv "angelsdemons/server/internal/inventory"
 	pb "angelsdemons/server/internal/transport/grpc/pb/game/v1"
+	"angelsdemons/server/internal/wounds"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 )
@@ -306,6 +308,7 @@ func (r *Runtime) sendLifeState(c *connection) {
 		}
 	}
 	view := &pb.PocLifeView{Enabled: true, LevelId: hero.Level, LevelName: r.regionLevelName(c.locale, hero.Level), SecondsPerTick: int32(s.Life.SecondsPerTick), Activity: r.localActivity(c.locale, hero.Label), Sneaking:hero.Sneaking,SneakUpright:hero.Sneaking&&hero.SneakUpright, Transit: hero.Trip != nil, Automatic: !hero.Manual, WorkSeconds: hero.WorkedSeconds, SleepSeconds: hero.SleptSeconds, Meals: int32(hero.Meals)}
+ r.appendHeroPosture(view,hero)
  r.appendTrainMotion(view,hero.Level,c.locale)
  r.appendIllumination(view,hero)
  r.appendBarks(view,msg,hero,c.locale)
@@ -1151,4 +1154,50 @@ func (r *Runtime) walkableGlyphs() string {
 		out += k
 	}
 	return out
+}
+
+// appendHeroPosture: what the hero's drawn body shows beyond the walk: the wound in his gait (hero_wound) and the seat he sits on
+// (hero_seated, hero_seat_z_mm). The client picks the movement cell and the sit clip by them (hero_matrix.json, market_actor.gd).
+func (r *Runtime) appendHeroPosture(view *pb.PocLifeView, hero *behavior.LifeActor) {
+	view.HeroWound = "none"
+	for _, b := range r.state.Wounds.Bodies {
+		if b.ID == playerActorID {
+			view.HeroWound = heroGaitWound(combatWounds, b, r.world.Life.HeroBody.GaitWound)
+		}
+	}
+	if z, ok := hero.Brain.HeroSeatZMM(r.world.Life.Brain, hero.Level, hero.Position); ok && hero.OnFloor() {
+		view.HeroSeated, view.HeroSeatZMm = true, int32(z)
+	}
+}
+
+// heroGaitWound: "leg_left" | "leg_right" | "torso" | "none" (world.life.hero_body.gait_wound): the first wound of the leg part that carries one of
+// the leg's effects, else the first wound of the torso part that carries one of the torso's effects. A body that is down or dead is "none"
+// (the lying body is drawn by the fight, not by the walk).
+func heroGaitWound(m wounds.Model, b wounds.Body, rule behavior.LifeHeroGaitWound) string {
+	if !m.Status(b).Standing {
+		return "none"
+	}
+	has := func(w wounds.Wound, part behavior.LifeGaitWoundPart) bool {
+		z, ok := m.Zone(w.Zone)
+		if !ok || z.Part != part.Part {
+			return false
+		}
+		for _, e := range w.Effects {
+			if slices.Contains(part.Effects, e) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, w := range b.Wounds {
+		if has(w, rule.Leg) {
+			return "leg_" + behavior.GaitWoundSide(w.ID)
+		}
+	}
+	for _, w := range b.Wounds {
+		if has(w, rule.Torso) {
+			return "torso"
+		}
+	}
+	return "none"
 }

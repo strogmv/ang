@@ -228,6 +228,8 @@ func TestYataiSeatedMealReservesSitsAndRises(t *testing.T){
  if bought!=1||b.SeatedAt!=noon+30||b.SitUntil<noon+30+23+600||b.SitUntil>noon+30+23+1500||b.Needs[0]!=0{t.Fatalf("meal on the seat: bought %d %+v",bought,b)}
  if err:=b.Validate(m,noon+30);err!=nil{t.Fatal(err)}
  x,phase,_,ok:=b.SeatPresentation(m,"market",at);if !ok||phase!="sit"||x.ID!=b.Seat{t.Fatal("seated body not presented")}
+ if z,ok:=b.HeroSeatZMM(m,"market",at);!ok||z!=450{t.Fatalf("the hero's seat height: %d %v", z, ok)}
+ if _,ok:=b.HeroSeatZMM(m,"market",Cell{9,9});ok{t.Fatal("a seat height away from the seat")}
  b.advance(m,svc,"p0","market","eat_at_yatai",at,true,true,false,schedule,home,0,b.SitUntil,42)
  if b.RiseAt!=b.SitUntil{t.Fatal("no rise at the end of the meal")}
  rise:=b.RiseAt;target:=b.advance(m,svc,"p0","market","eat_at_yatai",at,true,true,false,schedule,home,0,rise+10,42)
@@ -276,6 +278,7 @@ func TestStandingTableBuyAtCounterEatAtTable(t *testing.T){
  if bought!=1||b.PickedAt!=noon+30||b.SeatItem!="porridge"||b.SeatPicked{t.Fatalf("not bought at the counter: %d %+v",bought,b)}
  if err:=b.Validate(m,noon+30);err!=nil{t.Fatal(err)}
  if x,phase,_,ok:=b.SeatPresentation(m,"market",Cell{1,6});!ok||phase!="queue"||x.ID!="p1"{t.Fatal("waiting at the counter not presented")}
+ if _,ok:=b.HeroSeatZMM(m,"market",Cell{1,6});ok{t.Fatal("a person in the queue has a seat height")}
  target=b.advance(m,svc,"p0","market","eat_at_yatai",Cell{1,6},true,true,false,schedule,home,0,noon+40,42)
  if target.At!=(Cell{1,6}){t.Fatal("left the counter before being served")}
  target=b.advance(m,svc,"p0","market","eat_at_yatai",Cell{1,6},true,true,false,schedule,home,0,noon+50,42)

@@ -76,6 +76,8 @@ type ItemHeld struct {
 	Hand    string     `json:"hand"`
 	GripM   [3]float64 `json:"grip_m"`
 	TurnDeg [3]float64 `json:"turn_deg"`
+	// Fingers: the pose the fingers close into on it (tools/char-bench/hand_poses.json: grip, tube, fist); empty = grip.
+	Fingers string `json:"fingers,omitempty"`
 }
 
 // ItemEaten: how a body is eaten standing at a table (food court v1.1) over the person's standing idle, no eating clip.
@@ -492,6 +494,9 @@ func checkItemDisplay(c *ItemDisplayCatalog, items map[string]itemWorldItem, cli
 		}
 		// the grip lies on the thing (its bounds and 2 cm)
 		if h := b.Held; h != nil {
+			if h.Fingers != "" && h.Fingers != "grip" && h.Fingers != "tube" && h.Fingers != "fist" {
+				return fmt.Errorf("%s: the fingers pose %q is not grip, tube or fist", where, h.Fingers)
+			}
 			for k := 0; k < 3; k++ {
 				if !finite(h.GripM[k]) || h.GripM[k] < m.MinM[k]-0.02 || h.GripM[k] > m.MinM[k]+m.SizeM[k]+0.02 {
 					return fmt.Errorf("%s: the grip %v is off the model (bounds from %v, size %v)", where, h.GripM, m.MinM, m.SizeM)

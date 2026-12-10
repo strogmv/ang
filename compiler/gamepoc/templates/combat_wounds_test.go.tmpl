@@ -351,3 +351,54 @@ func TestCombatV4SurrenderKeepsPublicPoseAndDropsRealWeapon(t *testing.T){
  dropped:=r.state.Inventory.Items[item.ID];if dropped.Location.Kind!="ground"||dropped.Location.Level!=scene.Level||dropped.Location.At.X!=position.X||dropped.Location.At.Y!=position.Y{t.Fatal("surrender did not drop the actual held item",dropped.Location)}
  msg:=&pb.PocGameState{};r.appendCombat(msg);found:=false;for _,a:=range msg.Combat.Actors{if a.Id==playerActorID{found=true;if !a.Surrendered||a.Down||a.WeaponId=="item.knife_simple"{t.Fatal("finished pose lost surrender or retained held weapon",a)}}};if !found{t.Fatal("finished surrender has no public pose")}
 }
+
+// The hero's gait shows his wound (world.life.hero_body.gait_wound): a nerve hit in the thigh limps on one leg (the same leg for the same
+// wound), a rib hit bends the walk, a scratch shows nothing, a body that is down shows nothing; the life view carries it.
+func TestHeroGaitWound(t *testing.T) {
+	r, _, _ := combatLifeFixture(t, false)
+	rule := r.world.Life.HeroBody.GaitWound
+	base := combatBody(r.combatant(playerActorID, "player"))
+	base.ID = playerActorID
+	hit := func(zone, depth string, structures ...string) wounds.Body {
+		b := base.Clone()
+		if _, err := combatWounds.ApplyHit(&b, wounds.Hit{Author: "test", Weapon: "item.knife_simple", Zone: zone, Depth: depth, Structures: structures, Seed: 7}); err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	if got := heroGaitWound(combatWounds, base, rule); got != "none" {
+		t.Fatalf("an unhurt body shows %q", got)
+	}
+	leg := hit("thigh", "deep", "sciatic")
+	side := heroGaitWound(combatWounds, leg, rule)
+	if side != "leg_left" && side != "leg_right" || heroGaitWound(combatWounds, leg, rule) != side || side != "leg_"+behavior.GaitWoundSide(leg.Wounds[0].ID) {
+		t.Fatalf("a nerve hit in the thigh shows %q", side)
+	}
+	if got := heroGaitWound(combatWounds, hit("chest", "shallow", "rib"), rule); got != "torso" {
+		t.Fatalf("a rib hit shows %q", got)
+	}
+	if got := heroGaitWound(combatWounds, hit("chest", "graze", "chest_wall"), rule); got != "none" {
+		t.Fatalf("a scratch of the chest shows %q", got)
+	}
+	both := hit("thigh", "deep", "sciatic")
+	if both.Dead {
+		t.Fatal("the fixture body died of a nerve hit")
+	}
+	if _, err := combatWounds.ApplyHit(&both, wounds.Hit{Author: "test", Weapon: "item.knife_simple", Zone: "chest", Depth: "shallow", Structures: []string{"rib"}, Seed: 8}); err != nil {
+		t.Fatal(err)
+	}
+	if got := heroGaitWound(combatWounds, both, rule); got[:4] != "leg_" {
+		t.Fatalf("a leg wound and a rib wound show %q: the leg is the worse", got)
+	}
+	down := hit("thigh", "deep", "sciatic")
+	down.Dead = true
+	if got := heroGaitWound(combatWounds, down, rule); got != "none" {
+		t.Fatalf("a dead body shows %q", got)
+	}
+	r.state.Wounds.Bodies = append(r.state.Wounds.Bodies, leg)
+	view := &pb.PocLifeView{}
+	r.appendHeroPosture(view, r.state.Life.Actor(playerActorID))
+	if view.HeroWound != side || view.HeroSeated || view.HeroSeatZMm != 0 {
+		t.Fatalf("the life view carries wound %q seated %v z %d", view.HeroWound, view.HeroSeated, view.HeroSeatZMm)
+	}
+}

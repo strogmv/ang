@@ -23,6 +23,35 @@ type LifeHeroBodyModel struct {
 	SneakFactor  float64 `json:"sneak_factor,omitempty"`
 	FollowStopMM float64 `json:"follow_stop_mm"`
 	LookaheadMM  float64 `json:"lookahead_mm"`
+	// GaitWound: which wound shows in the hero's walk (the client picks the limping or the bent-over cell by it, hero_matrix.json).
+	GaitWound LifeHeroGaitWound `json:"gait_wound"`
+}
+
+// LifeHeroGaitWound is authored in CUE (world.life.hero_body.gait_wound): a wound of the body part `Leg.Part` that carries one of
+// `Leg.Effects` makes the hero limp on that leg; else a wound of `Torso.Part` that carries one of `Torso.Effects` makes him walk
+// bent over. The wound model has no side of a leg yet, so the side is a fixed pick from the wound's id (the same wound always limps
+// on the same leg, across saves); a side in the wound itself replaces it.
+type LifeHeroGaitWound struct {
+	Leg   LifeGaitWoundPart `json:"leg"`
+	Torso LifeGaitWoundPart `json:"torso"`
+}
+type LifeGaitWoundPart struct {
+	Part    string   `json:"part"`
+	Effects []string `json:"effects"`
+}
+
+func (p LifeGaitWoundPart) valid() bool { return p.Part != "" && len(p.Effects) > 0 }
+
+// GaitWoundSide: the leg a wound limps on, "left" or "right", from the wound's id (FNV-1a parity).
+func GaitWoundSide(id string) string {
+	h := uint32(2166136261)
+	for i := 0; i < len(id); i++ {
+		h = (h ^ uint32(id[i])) * 16777619
+	}
+	if h&1 == 0 {
+		return "left"
+	}
+	return "right"
 }
 
 func (b LifeHeroBodyModel) sneakFactor() float64 {
@@ -45,6 +74,9 @@ func (m LifeModel) validateHeroBody() error {
 	}
 	if !b.enabled() {
 		return nil
+	}
+	if !b.GaitWound.Leg.valid() || !b.GaitWound.Torso.valid() {
+		return fmt.Errorf("hero body: gait_wound needs a part and effects for the leg and the torso")
 	}
 	if !(b.RadiusMM >= 100 && b.RadiusMM <= 300) || !(b.RunFactor >= 1 && b.RunFactor <= 3) || !(b.FollowStopMM >= 50 && b.FollowStopMM <= 1000) || !(b.LookaheadMM >= 500 && b.LookaheadMM <= 5000) {
 		return fmt.Errorf("invalid hero body model")
