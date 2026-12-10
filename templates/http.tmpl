@@ -26,6 +26,9 @@ import (
 	{{- if .HasQueryParse }}
 	"strconv"
 	{{- end }}
+	{{- if .HasTimeParse }}
+	"time"
+	{{- end }}
 
 	"github.com/go-chi/chi/v5"
 	"{{GoModule}}/internal/pkg/errors"

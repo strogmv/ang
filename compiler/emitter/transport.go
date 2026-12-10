@@ -25,7 +25,8 @@ type HttpServiceGroup struct {
 	Name           string
 	Endpoints      []HttpEndpointView
 	HasViews       bool
-	HasQueryParse  bool
+	HasQueryParse  bool // a plain query or path parameter parses with strconv
+	HasTimeParse   bool // ... or with time.Parse
 	HasETag        bool
 	HasStreaming   bool
 	HasBroadcast   bool

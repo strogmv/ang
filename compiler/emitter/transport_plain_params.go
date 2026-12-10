@@ -13,7 +13,7 @@ type plainParamParser struct {
 	parse   string // the call, of v, that returns (value, error)
 	value   string // the name the parsed value gets
 	problem string // what the 400 answer says about the parameter
-	strconv bool   // parse needs the strconv import
+	pkg     string // the package parse calls; the handler file imports it
 }
 
 // plainParamParsers covers every scalar Go type a request field has (see
@@ -21,16 +21,18 @@ type plainParamParser struct {
 // here used to be assigned the raw string, which did not compile for int64
 // and time.Time (backlog 60).
 var plainParamParsers = map[string]plainParamParser{
-	"int":       {parse: "strconv.Atoi(v)", value: "i", problem: "must be integer", strconv: true},
-	"int64":     {parse: "strconv.ParseInt(v, 10, 64)", value: "i", problem: "must be integer", strconv: true},
-	"float64":   {parse: "strconv.ParseFloat(v, 64)", value: "f", problem: "must be number", strconv: true},
-	"bool":      {parse: "strconv.ParseBool(v)", value: "b", problem: "must be boolean", strconv: true},
-	"time.Time": {parse: "time.Parse(time.RFC3339, v)", value: "t", problem: "must be an RFC 3339 time"},
+	"int":       {parse: "strconv.Atoi(v)", value: "i", problem: "must be integer", pkg: "strconv"},
+	"int64":     {parse: "strconv.ParseInt(v, 10, 64)", value: "i", problem: "must be integer", pkg: "strconv"},
+	"float64":   {parse: "strconv.ParseFloat(v, 64)", value: "f", problem: "must be number", pkg: "strconv"},
+	"bool":      {parse: "strconv.ParseBool(v)", value: "b", problem: "must be boolean", pkg: "strconv"},
+	"time.Time": {parse: "time.Parse(time.RFC3339, v)", value: "t", problem: "must be an RFC 3339 time", pkg: "time"},
 }
 
-// plainParamNeedsStrconv reports a field whose parse code calls strconv.
-func plainParamNeedsStrconv(goType string) bool {
-	return plainParamParsers[goType].strconv
+// plainParamPackage is the package the parse code of a field of goType
+// calls, "" for text. The handler template imports only what it lists, and
+// the handler files are only gofmt'ed.
+func plainParamPackage(goType string) string {
+	return plainParamParsers[goType].pkg
 }
 
 // renderPlainParamCode is the handler code that fills req.<Field> from the

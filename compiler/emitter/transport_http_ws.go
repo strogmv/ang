@@ -209,24 +209,27 @@ func (e *Emitter) EmitHTTP(irEndpoints []ir.Endpoint, irServices []ir.Service, i
 					if normalizedParam != normalizedField {
 						continue
 					}
-					if plainParamNeedsStrconv(f.Type) {
+					if plainParamPackage(f.Type) != "" {
 						return true
 					}
 				}
 			}
 			return false
 		}
-		if strings.ToUpper(ep.Method) == "GET" || pathParamsByField(ep.Path, method.Input.Fields) {
-			for _, f := range method.Input.Fields {
-				// A typed query parameter (@query) is parsed by the helpers in
-				// query_params.go, not with strconv in the handler.
-				if normalizer.FieldQueryParam(f.Metadata) != nil && !pathParamsByField(ep.Path, []normalizer.Field{f}) {
-					continue
-				}
-				if plainParamNeedsStrconv(f.Type) {
-					groups[ep.ServiceName].HasQueryParse = true
-					break
-				}
+		// The handler parses a GET input without @query from the query
+		// string and any input that is a path parameter; the rest comes from
+		// JSON or the typed @query helpers in query_params.go.
+		isGet := strings.ToUpper(ep.Method) == "GET"
+		for _, f := range method.Input.Fields {
+			inPath := pathParamsByField(ep.Path, []normalizer.Field{f})
+			if !inPath && (!isGet || normalizer.FieldQueryParam(f.Metadata) != nil) {
+				continue
+			}
+			switch plainParamPackage(f.Type) {
+			case "strconv":
+				groups[ep.ServiceName].HasQueryParse = true
+			case "time":
+				groups[ep.ServiceName].HasTimeParse = true
 			}
 		}
 		if strings.ToUpper(ep.Method) == "GET" && method.Output.Name != "" && normalizer.MethodFileOutput(method.Metadata) == nil {
@@ -266,6 +269,7 @@ func (e *Emitter) EmitHTTP(irEndpoints []ir.Endpoint, irServices []ir.Service, i
 			Name:           group.Name,
 			HasViews:       group.HasViews,
 			HasQueryParse:  group.HasQueryParse,
+			HasTimeParse:   group.HasTimeParse,
 			HasETag:        group.HasETag,
 			HasStreaming:   group.HasStreaming,
 			HasBroadcast:   hasBroadcastInGroup,

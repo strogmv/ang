@@ -1,6 +1,8 @@
 package emitter
 
 import (
+	"go/parser"
+	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,8 +36,31 @@ func TestEmitHTTPParsesEveryScalarWithoutQueryAttribute(t *testing.T) {
 				}},
 				Output: &ir.Entity{Name: "ListOrdersResponse", Fields: []ir.Field{{Name: "total", Type: ir.TypeRef{Kind: ir.KindInt}}}},
 			}},
+		}, {
+			// Only a time: the handler needs time, not strconv.
+			Name: "Feed",
+			Methods: []ir.Method{{
+				Name: "ListFeed",
+				Input: &ir.Entity{Name: "ListFeedRequest", Fields: []ir.Field{
+					{Name: "since", Type: ir.TypeRef{Kind: ir.KindTime}},
+				}},
+				Output: &ir.Entity{Name: "ListFeedResponse", Fields: []ir.Field{{Name: "total", Type: ir.TypeRef{Kind: ir.KindInt}}}},
+			}, {
+				// A POST parses its path parameter; its body fields come
+				// from JSON and need no strconv.
+				Name: "MarkFeed",
+				Input: &ir.Entity{Name: "MarkFeedRequest", Fields: []ir.Field{
+					{Name: "at", Type: ir.TypeRef{Kind: ir.KindTime}},
+					{Name: "count", Type: ir.TypeRef{Kind: ir.KindInt}},
+				}},
+				Output: &ir.Entity{Name: "MarkFeedResponse", Fields: []ir.Field{{Name: "ok", Type: ir.TypeRef{Kind: ir.KindBool}}}},
+			}},
 		}},
-		Endpoints: []ir.Endpoint{{Method: "GET", Path: "/shops/{shopId}/orders", Service: "Orders", RPC: "ListOrders"}},
+		Endpoints: []ir.Endpoint{
+			{Method: "GET", Path: "/shops/{shopId}/orders", Service: "Orders", RPC: "ListOrders"},
+			{Method: "GET", Path: "/feed", Service: "Feed", RPC: "ListFeed"},
+			{Method: "POST", Path: "/feed/{at}", Service: "Feed", RPC: "MarkFeed"},
+		},
 	}
 	if err := em.EmitServiceFromIR(schema); err != nil {
 		t.Fatal(err)
@@ -67,6 +92,34 @@ func TestEmitHTTPParsesEveryScalarWithoutQueryAttribute(t *testing.T) {
 	for _, bad := range []string{"req.Limit = v", "req.Since = v", "req.ShopID = v"} {
 		if strings.Contains(src, bad) {
 			t.Fatalf("handler assigns a raw string to a typed field (%s):\n%s", bad, src)
+		}
+	}
+	// The handler files are only gofmt'ed: the template's imports must be
+	// exactly the packages the parse code uses.
+	for _, file := range []string{"orders.go", "feed.go"} {
+		requireImportsMatchReferences(t, filepath.Join(root, "internal", "transport", "http", file))
+	}
+}
+
+func requireImportsMatchReferences(t *testing.T, path string) {
+	t.Helper()
+	file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	used := packageReferences(file)
+	imported := map[string]bool{}
+	for _, spec := range file.Imports {
+		name := importIdentifier(spec)
+		imported[name] = true
+		if !used[name] && !keptWithoutReference(spec) {
+			t.Errorf("%s imports %s without using it", filepath.Base(path), importPath(spec))
+		}
+	}
+	for name := range used {
+		// validate is http_common.go's validator, not a package.
+		if !imported[name] && name != "validate" {
+			t.Errorf("%s uses %s without importing it", filepath.Base(path), name)
 		}
 	}
 }
