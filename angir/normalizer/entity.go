@@ -50,7 +50,38 @@ func (n *Normalizer) ExtractEntities(val cue.Value) ([]Entity, error) {
 	return entities, nil
 }
 
+// entityMetadataLabels are the fields a domain entity reads as its metadata,
+// not as data.
+var entityMetadataLabels = map[string]bool{
+	"fsm": true, "indexes": true, "methods": true, "owner": true, "root": true, "owns": true,
+	"bounded_context": true, "boundedContext": true, "read_model": true, "readModel": true, "refreshOn": true,
+}
+
 func (n *Normalizer) parseEntity(name string, val cue.Value) (Entity, error) {
+	return n.parseEntityOf(name, val, false)
+}
+
+// parseOperationType reads an operation's input or output, or a cue/api
+// definition used as a field type: every field is data, whatever its name.
+// The names a domain entity reads as its metadata (owner, root, owns,
+// methods, fsm, indexes, bounded_context, read_model, refreshOn, ddl) and the
+// `fields:` container are entity syntax; in an operation type they vanished
+// without a word, and a struct-valued `fields:` replaced the whole type
+// (backlog 59). Attributes (@owner, @dto, …) are read as for an entity.
+func (n *Normalizer) parseOperationType(name string, val cue.Value) (Entity, error) {
+	return n.parseEntityOf(name, val, true)
+}
+
+func (n *Normalizer) parseEntityOf(name string, val cue.Value, operationType bool) (Entity, error) {
+	// entityField looks up a field an entity reads as metadata. An operation
+	// type has none (its fields of those names are data): it gets the value
+	// of a path no CUE struct has, which does not exist.
+	entityField := func(label string) cue.Value {
+		if operationType {
+			return val.LookupPath(cue.MakePath(cue.Def("#ang_operation_type_has_no_metadata")))
+		}
+		return val.LookupPath(cue.ParsePath(label))
+	}
 	description, _ := val.LookupPath(cue.ParsePath("description")).String()
 	entityVal := val
 	entity := Entity{
@@ -62,7 +93,7 @@ func (n *Normalizer) parseEntity(name string, val cue.Value) (Entity, error) {
 	}
 
 	// 1. Explicit owner via "owner" field
-	if owner, err := val.LookupPath(cue.ParsePath("owner")).String(); err == nil && owner != "" {
+	if owner, err := entityField("owner").String(); err == nil && owner != "" {
 		entity.Owner = owner
 	}
 
@@ -106,12 +137,12 @@ func (n *Normalizer) parseEntity(name string, val cue.Value) (Entity, error) {
 		}
 	}
 	if entity.BoundedContext == "" {
-		if bc, err := val.LookupPath(cue.ParsePath("bounded_context")).String(); err == nil {
+		if bc, err := entityField("bounded_context").String(); err == nil {
 			entity.BoundedContext = strings.TrimSpace(strings.ToLower(bc))
 		}
 	}
 	if entity.BoundedContext == "" {
-		if bc, err := val.LookupPath(cue.ParsePath("boundedContext")).String(); err == nil {
+		if bc, err := entityField("boundedContext").String(); err == nil {
 			entity.BoundedContext = strings.TrimSpace(strings.ToLower(bc))
 		}
 	}
@@ -123,10 +154,10 @@ func (n *Normalizer) parseEntity(name string, val cue.Value) (Entity, error) {
 	// 1) root: true
 	// 2) owns: ["ChildEntityA", "ChildEntityB"]
 	// 3) @aggregate(root=true, owns="A,B")
-	if b, err := val.LookupPath(cue.ParsePath("root")).Bool(); err == nil {
+	if b, err := entityField("root").Bool(); err == nil {
 		entity.AggregateRoot = b
 	}
-	if ownsVal := val.LookupPath(cue.ParsePath("owns")); ownsVal.Exists() {
+	if ownsVal := entityField("owns"); ownsVal.Exists() {
 		switch ownsVal.IncompleteKind() {
 		case cue.ListKind:
 			list, _ := ownsVal.List()
@@ -240,10 +271,10 @@ func (n *Normalizer) parseEntity(name string, val cue.Value) (Entity, error) {
 			}
 		}
 	}
-	if b, err := val.LookupPath(cue.ParsePath("shared_arch")).Bool(); err == nil && b {
+	if b, err := entityField("shared_arch").Bool(); err == nil && b {
 		sharedArch = true
 	}
-	if sharedVal := val.LookupPath(cue.ParsePath("shared_arch")); sharedVal.Exists() && sharedVal.IncompleteKind() == cue.StructKind {
+	if sharedVal := entityField("shared_arch"); sharedVal.Exists() && sharedVal.IncompleteKind() == cue.StructKind {
 		if b, err := sharedVal.LookupPath(cue.ParsePath("enabled")).Bool(); err == nil && b {
 			sharedArch = true
 		}
@@ -260,13 +291,13 @@ func (n *Normalizer) parseEntity(name string, val cue.Value) (Entity, error) {
 			}
 		}
 	}
-	if reason, err := val.LookupPath(cue.ParsePath("shared_arch_reason")).String(); err == nil {
+	if reason, err := entityField("shared_arch_reason").String(); err == nil {
 		reason = strings.TrimSpace(reason)
 		if reason != "" {
 			entity.Metadata["shared_arch_reason"] = reason
 		}
 	}
-	if ticket, err := val.LookupPath(cue.ParsePath("shared_arch_ticket")).String(); err == nil {
+	if ticket, err := entityField("shared_arch_ticket").String(); err == nil {
 		ticket = strings.TrimSpace(ticket)
 		if ticket != "" {
 			entity.Metadata["shared_arch_ticket"] = ticket
@@ -277,14 +308,14 @@ func (n *Normalizer) parseEntity(name string, val cue.Value) (Entity, error) {
 	}
 
 	// 6. Read-model contract for ACL analytics projections.
-	if rm := parseReadModelDef(val); rm != nil {
+	if rm := parseReadModelDef(val); rm != nil && !operationType {
 		entity.ReadModel = rm
 		entity.Metadata["read_model"] = true
 	}
 
 	// If entity has a 'fields' field, iterate that instead
 	fieldsContainer := entityVal
-	fieldsVal := entityVal.LookupPath(cue.ParsePath("fields"))
+	fieldsVal := entityField("fields")
 	if fieldsVal.Exists() && fieldsVal.Kind() == cue.StructKind {
 		fieldsContainer = fieldsVal
 	}
@@ -304,10 +335,10 @@ func (n *Normalizer) parseEntity(name string, val cue.Value) (Entity, error) {
 		fLabel := iter.Selector().String()
 		fLabel = cleanName(fLabel)
 
-		if fLabel == "ddl" && isEntityDDLValue(iter.Value()) {
+		if !operationType && fLabel == "ddl" && isEntityDDLValue(iter.Value()) {
 			continue
 		}
-		if fLabel == "fsm" || fLabel == "indexes" || fLabel == "methods" || fLabel == "owner" || fLabel == "root" || fLabel == "owns" || fLabel == "bounded_context" || fLabel == "boundedContext" || fLabel == "read_model" || fLabel == "readModel" || fLabel == "refreshOn" {
+		if !operationType && entityMetadataLabels[fLabel] {
 			continue
 		}
 
@@ -456,7 +487,7 @@ func (n *Normalizer) parseEntity(name string, val cue.Value) (Entity, error) {
 	}
 
 	// Parse FSM
-	fsmVal := entityVal.LookupPath(cue.ParsePath("fsm"))
+	fsmVal := entityField("fsm")
 	if fsmVal.Exists() {
 		fsm := &FSM{
 			States:      []string{},
@@ -528,11 +559,13 @@ func (n *Normalizer) parseEntity(name string, val cue.Value) (Entity, error) {
 		entity.FSM = fsm
 	}
 
-	indexes, err := parseEntityIndexes(entityVal)
-	if err != nil {
-		return entity, err
+	if !operationType {
+		indexes, err := parseEntityIndexes(entityVal)
+		if err != nil {
+			return entity, err
+		}
+		entity.Indexes = indexes
 	}
-	entity.Indexes = indexes
 
 	checks, err := parseEntityChecks(val)
 	if err != nil {
@@ -540,11 +573,13 @@ func (n *Normalizer) parseEntity(name string, val cue.Value) (Entity, error) {
 	}
 	entity.Checks = checks
 
-	ddl, err := parseEntityDDL(entityVal)
-	if err != nil {
-		return entity, err
+	if !operationType {
+		ddl, err := parseEntityDDL(entityVal)
+		if err != nil {
+			return entity, err
+		}
+		entity.DDL = ddl
 	}
-	entity.DDL = ddl
 
 	queue, err := parseEntityQueue(val)
 	if err != nil {

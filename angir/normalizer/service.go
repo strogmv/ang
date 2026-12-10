@@ -187,7 +187,7 @@ func (n *Normalizer) ExtractServices(val cue.Value, entities []Entity) ([]Servic
 			inVal = value.LookupPath(cue.ParsePath("in"))
 		}
 		if inVal.Exists() {
-			ent, err := n.parseEntity(opName+"Request", inVal)
+			ent, err := n.parseOperationType(opName+"Request", inVal)
 			if err != nil {
 				return nil, fmt.Errorf("failed to parse input for %s: %w", opName, err)
 			}
@@ -211,7 +211,7 @@ func (n *Normalizer) ExtractServices(val cue.Value, entities []Entity) ([]Servic
 				}
 				method.Metadata[MethodMetaOutputFile] = spec.metadata()
 			} else {
-				ent, err := n.parseEntity(opName+"Response", outVal)
+				ent, err := n.parseOperationType(opName+"Response", outVal)
 				if err != nil {
 					return nil, fmt.Errorf("failed to parse output for %s: %w", opName, err)
 				}

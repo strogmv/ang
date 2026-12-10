@@ -61,7 +61,7 @@ func (n *Normalizer) ExtractAPIDefinitionDTOs(api cue.Value, services []Service,
 		if !ok {
 			continue // not an api definition: the IR check reports the unknown type
 		}
-		ent, err := n.parseEntity(name, def)
+		ent, err := n.parseOperationType(name, def)
 		if err != nil {
 			return nil, err
 		}
