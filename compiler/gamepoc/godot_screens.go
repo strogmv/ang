@@ -103,7 +103,10 @@ type GodotScreens struct {
 	Launcher          *ScreenLauncher              `json:"launcher,omitempty"`
 	PortraitFallback  string                       `json:"portrait_fallback,omitempty"`
 	Widgets           map[string]string            `json:"widgets"`
-	Screens           []GodotScreen                `json:"screens"`
+	// A HUD source's layer: a server boolean (state.hud.visor.layer). A widget whose control names that source is shown
+	// while the boolean is true and not drawn while it is false or unknown; a source with no layer is always shown.
+	SourceLayers map[string]ScreenValue `json:"source_layers,omitempty"`
+	Screens      []GodotScreen          `json:"screens"`
 }
 type ScreenLauncher struct {
 	Screen string `json:"screen"`
@@ -168,25 +171,29 @@ type ScreenControl struct {
 	Passive       bool           `json:"passive,omitempty"`
 	// A custom widget whose values change often (a clock, the blood): they stay out of the screen's rebuild signature,
 	// and the widget gets them in update_screen(values) on every state instead of being rebuilt.
-	Live         bool                   `json:"live,omitempty"`
-	ActionSource string                 `json:"action_source,omitempty"`
-	Focusable    bool                   `json:"focusable,omitempty"`
-	Rect         []float64              `json:"rect,omitempty"`
-	RowKey       string                 `json:"row_key,omitempty"`
-	Dock         string                 `json:"dock,omitempty"`
-	EmptyKey     string                 `json:"empty_key,omitempty"`
-	Mode         string                 `json:"mode,omitempty"`
-	Join         string                 `json:"join,omitempty"`
-	ID           string                 `json:"id"`
-	Kind         string                 `json:"kind"`
-	Key          string                 `json:"text_key,omitempty"`
-	Widget       string                 `json:"widget,omitempty"`
-	FontPX       int                    `json:"font_px"`
-	WidthPX      int                    `json:"width_px"`
-	Lines        int                    `json:"lines"`
-	LinePX       []int                  `json:"line_px,omitempty"`
-	Bind         map[string]ScreenValue `json:"bind,omitempty"`
-	Action       *ScreenAction          `json:"action,omitempty"`
+	Live         bool   `json:"live,omitempty"`
+	ActionSource string `json:"action_source,omitempty"`
+	// Where a HUD widget's picture comes from (godot_hud.cue): the chip, the helmet's visor, or the hero's own hands and
+	// knowledge. Required on every custom widget of widgets/hud/; a source with a layer in GodotScreens.SourceLayers is
+	// drawn only while that layer is on.
+	Source    string                 `json:"source,omitempty"`
+	Focusable bool                   `json:"focusable,omitempty"`
+	Rect      []float64              `json:"rect,omitempty"`
+	RowKey    string                 `json:"row_key,omitempty"`
+	Dock      string                 `json:"dock,omitempty"`
+	EmptyKey  string                 `json:"empty_key,omitempty"`
+	Mode      string                 `json:"mode,omitempty"`
+	Join      string                 `json:"join,omitempty"`
+	ID        string                 `json:"id"`
+	Kind      string                 `json:"kind"`
+	Key       string                 `json:"text_key,omitempty"`
+	Widget    string                 `json:"widget,omitempty"`
+	FontPX    int                    `json:"font_px"`
+	WidthPX   int                    `json:"width_px"`
+	Lines     int                    `json:"lines"`
+	LinePX    []int                  `json:"line_px,omitempty"`
+	Bind      map[string]ScreenValue `json:"bind,omitempty"`
+	Action    *ScreenAction          `json:"action,omitempty"`
 	// A custom widget's further actions by name (a save card's held delete beside its load): each declared and checked
 	// like action, on the same row; the widget runs one through the context's act(name, row).
 	Actions  map[string]*ScreenAction `json:"actions,omitempty"`
@@ -565,6 +572,40 @@ func (g *screenCompiler) preselect(nodes []ScreenControl, row string) {
 	}
 }
 
+// The sources of a HUD widget's picture. The chip shows the body and is always on; the hero's own (hands, belt, ring) needs
+// no device; the visor's layer is on only while its server boolean (source_layers) is true.
+var screenSourceNames = []string{"chip", "visor", "own"}
+var screenSources = map[string]bool{"chip": true, "visor": true, "own": true}
+
+// screenLayerSource is the one source with a layer.
+const screenLayerSource = "visor"
+
+// hudWidgetFolder is where the HUD's widgets live; every custom widget from it names its source.
+const hudWidgetFolder = "res://widgets/hud/"
+
+// compileSourceLayers checks every source's layer: only the visor has one, and it is a server boolean of the contract.
+func (g *screenCompiler) compileSourceLayers(layers map[string]ScreenValue) error {
+	g.id = "source_layers"
+	for _, name := range sortedScreenKeys(layers) {
+		if name != screenLayerSource {
+			return fmt.Errorf("screen source_layers field %s: only the %s source has a layer", name, screenLayerSource)
+		}
+		v := layers[name]
+		if v.Path == "" {
+			return fmt.Errorf("screen source_layers field %s: expected a contract path", name)
+		}
+		p, err := g.bind(&v, "", name)
+		if err != nil {
+			return err
+		}
+		if p.typ != "bool" || p.repeated {
+			return fmt.Errorf("screen source_layers field %s: expected a server boolean, got %s", name, p.typ)
+		}
+		layers[name] = v
+	}
+	return nil
+}
+
 func (g *screenCompiler) controls(nodes []ScreenControl, row string, ids, interactive map[string]bool, c Compiled, root string) error {
 	for i := range nodes {
 		n := &nodes[i]
@@ -645,6 +686,22 @@ func (g *screenCompiler) controls(nodes []ScreenControl, row string, ids, intera
 			path := c.GodotScreens.Widgets[n.Widget]
 			if !godotScenePath(path) && (!strings.HasPrefix(path, "res://") || !strings.HasSuffix(path, ".gd") || strings.Contains(path, "..")) {
 				return fmt.Errorf("screen %s field %s.widget: unregistered custom widget %q", g.id, field, n.Widget)
+			}
+			// the HUD's widgets say whose picture they are (design/hero/visor-v1/hud/REPORT.md): the chip's, the visor's or
+			// the hero's own; a new HUD widget cannot be added without answering it
+			if strings.HasPrefix(path, hudWidgetFolder) && n.Source == "" {
+				return fmt.Errorf("screen %s field %s.source: a HUD widget needs a source (%s)", g.id, field, strings.Join(screenSourceNames, ", "))
+			}
+		}
+		if n.Source != "" {
+			if n.Kind != "custom" {
+				return fmt.Errorf("screen %s field %s.source: only a custom widget has a source", g.id, field)
+			}
+			if !screenSources[n.Source] {
+				return fmt.Errorf("screen %s field %s.source: unknown source %q (%s)", g.id, field, n.Source, strings.Join(screenSourceNames, ", "))
+			}
+			if _, ok := c.GodotScreens.SourceLayers[n.Source]; n.Source == screenLayerSource && !ok {
+				return fmt.Errorf("screen %s field %s.source: source %s has no layer in source_layers", g.id, field, n.Source)
 			}
 		}
 		if n.Kind == "image" {
@@ -818,6 +875,9 @@ func compileGodotScreens(project string, c Compiled, def *normalizer.GRPCDef) ([
 		c.GodotScreens.Themes[skin.ID] = "res://" + folder + "/" + skin.ID + ".tres"
 	}
 	root := filepath.Join(project, c.GodotTheme.Target)
+	if err := g.compileSourceLayers(c.GodotScreens.SourceLayers); err != nil {
+		return nil, err
+	}
 	for discipline, skin := range c.GodotScreens.DisciplineSkins {
 		if !skins[skin] {
 			return nil, fmt.Errorf("screen crafting field discipline_skins.%s: unknown skin %s", discipline, skin)

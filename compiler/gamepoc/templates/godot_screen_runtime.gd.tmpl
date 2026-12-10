@@ -43,6 +43,9 @@ var navigation = preload("res://generated/screens/navigation.gd").new(self)
 var persistent := false
 ## Live custom widgets of this build (control live): {widget, node, row}; they get update_screen(values) on every state.
 var live_widgets: Array = []
+## Custom widgets of this build whose source has a layer (control source, spec source_layers): {widget, node, row}. A widget
+## of such a source is shown while the layer's server boolean is true and not drawn while it is false or unknown.
+var source_widgets: Array = []
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE if persistent else Control.MOUSE_FILTER_STOP
@@ -171,6 +174,7 @@ func _refresh() -> void:
 		content.queue_free()
 	scroll_targets.clear()
 	live_widgets.clear()
+	source_widgets.clear()
 	rail.clear()
 	focus_ids.clear()
 	var skin: String = spec.skin
@@ -298,8 +302,21 @@ func _painted(opening: int, refreshed: int, measurement: Dictionary) -> void:
 		opening_latency = measurement.duplicate()
 		opening_latency["response_to_draw_us"] = Time.get_ticks_usec()-opening
 
+## Whether a control's source layer is on now: null when its source has no layer (always shown), else the layer's boolean
+## (an unknown value is off).
+func source_layer(n: Dictionary) -> Variant:
+	var layers: Dictionary = Catalog.specification().get("source_layers", {})
+	var name := str(n.get("source", ""))
+	if name.is_empty() or not layers.has(name):
+		return null
+	var layer = value(layers[name])
+	return layer is bool and layer
+
 ## The values of every live widget of this build, read again from the current state; each widget redraws itself.
 func _update_live() -> void:
+	for entry in source_widgets:
+		if is_instance_valid(entry.widget):
+			entry.widget.set_source_shown(source_layer(entry.node))
 	for entry in live_widgets:
 		if not is_instance_valid(entry.widget):
 			continue

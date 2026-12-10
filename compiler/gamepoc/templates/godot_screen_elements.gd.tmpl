@@ -415,6 +415,11 @@ func _node(n: Dictionary, parent: Node, row: C.ProtoMessage) -> void:
 					ui._act(n.action, item)
 			values["selected"] = ui.selected.get(n.id)
 			var focus: Array = widget.configure_screen(values, context, selected_row)
+			# a widget of a source with a layer (the visor's) is shown while the layer is on, and kept up to date with it
+			var layer = ui.source_layer(n)
+			if layer != null and widget.has_method("set_source_shown"):
+				widget.set_source_shown(layer)
+				ui.source_widgets.append({"widget": widget, "node": n, "row": row})
 			if widget.has_signal("focus_controls_changed"):
 				widget.connect("focus_controls_changed", _replace_widget_focus.bind(widget, n.id))
 			if n.get("live", false):
