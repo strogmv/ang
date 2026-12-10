@@ -128,7 +128,7 @@ func handleFlowDataAndCalls(
 		if step.Action == "repo.Query" || step.Action == "db.Query" {
 			if input, _ := step.Args["input"].(string); strings.TrimSpace(input) != "" {
 				if errStr := validateSafeCallArgExpr(input); errStr != "" {
-					addWarn(stepNum, step.Action, "UNSAFE_QUERY_ARG_EXPR", step.Action+" input: "+errStr, "Use only refs/literals (or safe struct literals without calls) in query inputs.", step.File, step.Line, step.Column)
+					addWarn(stepNum, step.Action, "UNSAFE_QUERY_ARG_EXPR", step.Action+" input: "+errStr, safeExprHint, step.File, step.Line, step.Column)
 				}
 			}
 			if args, ok := step.Args["args"]; ok {
@@ -146,7 +146,7 @@ func handleFlowDataAndCalls(
 			if args, ok := step.Args["args"].([]string); ok {
 				for idx, arg := range args {
 					if errStr := validateSafeCallArgExpr(arg); errStr != "" {
-						addWarn(stepNum, step.Action, "UNSAFE_QUERY_ARG_EXPR", fmt.Sprintf("%s args[%d]: %s", step.Action, idx, errStr), "Use only refs/literals (or safe struct literals without calls) in query args.", step.File, step.Line, step.Column)
+						addWarn(stepNum, step.Action, "UNSAFE_QUERY_ARG_EXPR", fmt.Sprintf("%s args[%d]: %s", step.Action, idx, errStr), safeExprHint, step.File, step.Line, step.Column)
 					}
 				}
 			}
@@ -211,7 +211,7 @@ func handleFlowDataAndCalls(
 			addWarn(stepNum, step.Action, "GO_SYNTAX_ERROR", errStr, "Check your Go expression syntax inside the CUE string.", step.File, step.Line, step.Column)
 		}
 		if errStr := validateMappingAssignSafeValue(value); errStr != "" {
-			addWarn(stepNum, step.Action, "MAPPING_ASSIGN_UNSAFE_EXPR", errStr, "Use safe references/literals in mapping.Assign, and move function calls to typed actions (uuid.New, time.Now, rand.Token, ...).", step.File, step.Line, step.Column)
+			addWarn(stepNum, step.Action, "MAPPING_ASSIGN_UNSAFE_EXPR", errStr, safeExprHint, step.File, step.Line, step.Column)
 		}
 
 		statusValues := map[string]bool{"draft": true, "active": true, "pending": true, "published": true, "closed": true, "approved": true, "rejected": true, "cancelled": true}
@@ -244,7 +244,7 @@ func handleFlowDataAndCalls(
 				continue
 			}
 			if errStr := validateSafeCallArgExpr(expr); errStr != "" {
-				addWarn(stepNum, step.Action, "UNSAFE_EVENT_PAYLOAD_EXPR", fmt.Sprintf("event.Publish payloadMap[%q]: %s", field, errStr), "Use only refs/literals (or safe struct literals without calls) in payloadMap values.", step.File, step.Line, step.Column)
+				addWarn(stepNum, step.Action, "UNSAFE_EVENT_PAYLOAD_EXPR", fmt.Sprintf("event.Publish payloadMap[%q]: %s", field, errStr), safeExprHint, step.File, step.Line, step.Column)
 			}
 		}
 		return true
@@ -284,7 +284,7 @@ func handleFlowDataAndCalls(
 		}
 		if cond != "" {
 			if errStr := validateSafeConditionExpr(cond); errStr != "" {
-				addWarn(stepNum, step.Action, "UNSAFE_CONDITION_EXPR", "logic.Check condition: "+errStr, "Calls of helpers, builtins, packages and methods are fine; a call into a repository or the transaction manager, a func literal or a statement is not: compute it with logic.Call first and check the result.", step.File, step.Line, step.Column)
+				addWarn(stepNum, step.Action, "UNSAFE_CONDITION_EXPR", "logic.Check condition: "+errStr, safeExprHint, step.File, step.Line, step.Column)
 			}
 		}
 		return true
@@ -332,7 +332,7 @@ func handleFlowDataAndCalls(
 		if args, ok := step.Args["args"].([]string); ok {
 			for idx, arg := range args {
 				if errStr := validateSafeCallArgExpr(arg); errStr != "" {
-					addWarn(stepNum, step.Action, "UNSAFE_CALL_ARG_EXPR", fmt.Sprintf("logic.Call args[%d]: %s", idx, errStr), "Use only refs/literals (or safe struct literals without calls) in call args.", step.File, step.Line, step.Column)
+					addWarn(stepNum, step.Action, "UNSAFE_CALL_ARG_EXPR", fmt.Sprintf("logic.Call args[%d]: %s", idx, errStr), safeExprHint, step.File, step.Line, step.Column)
 				}
 			}
 		}
@@ -370,7 +370,7 @@ func handleFlowDataAndCalls(
 		if args, ok := step.Args["args"].([]string); ok {
 			for idx, arg := range args {
 				if errStr := validateSafeCallArgExpr(arg); errStr != "" {
-					addWarn(stepNum, step.Action, "UNSAFE_CALL_ARG_EXPR", fmt.Sprintf("service.Call args[%d]: %s", idx, errStr), "Use only refs/literals (or safe struct literals without calls) in call args.", step.File, step.Line, step.Column)
+					addWarn(stepNum, step.Action, "UNSAFE_CALL_ARG_EXPR", fmt.Sprintf("service.Call args[%d]: %s", idx, errStr), safeExprHint, step.File, step.Line, step.Column)
 				}
 			}
 		}
@@ -409,14 +409,14 @@ func handleFlowDataAndCalls(
 			case map[string]string:
 				for key, expr := range v {
 					if errStr := validateSafeCallArgExpr(expr); errStr != "" {
-						addWarn(stepNum, step.Action, "UNSAFE_CALL_ARG_EXPR", fmt.Sprintf("flow.Call args.%s: %s", key, errStr), "Use only refs/literals (or safe struct literals without calls) in flow.Call args.", step.File, step.Line, step.Column)
+						addWarn(stepNum, step.Action, "UNSAFE_CALL_ARG_EXPR", fmt.Sprintf("flow.Call args.%s: %s", key, errStr), safeExprHint, step.File, step.Line, step.Column)
 					}
 				}
 			case map[string]any:
 				for key, raw := range v {
 					expr := fmt.Sprint(raw)
 					if errStr := validateSafeCallArgExpr(expr); errStr != "" {
-						addWarn(stepNum, step.Action, "UNSAFE_CALL_ARG_EXPR", fmt.Sprintf("flow.Call args.%s: %s", key, errStr), "Use only refs/literals (or safe struct literals without calls) in flow.Call args.", step.File, step.Line, step.Column)
+						addWarn(stepNum, step.Action, "UNSAFE_CALL_ARG_EXPR", fmt.Sprintf("flow.Call args.%s: %s", key, errStr), safeExprHint, step.File, step.Line, step.Column)
 					}
 				}
 			default:

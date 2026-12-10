@@ -12,6 +12,7 @@ import (
 	"unicode"
 
 	sharedeffects "github.com/strogmv/ang/angir/effects"
+	"github.com/strogmv/ang/angir/flowexpr"
 )
 
 type Step struct {
@@ -968,119 +969,13 @@ func validateMappingAssignValue(step Step) *Issue {
 	}
 }
 
+// isSafeMappingAssignValue is flowexpr.Safe, the rule of the normalizer's
+// mapping.Assign check (MAPPING_ASSIGN_UNSAFE_EXPR) and of every other
+// expression a step holds.
 func isSafeMappingAssignValue(value string) bool {
-	value = strings.TrimSpace(value)
-	if value == "" {
+	if strings.TrimSpace(value) == "" {
 		return true
 	}
-	switch value {
-	case "uuid.NewString()", "time.Now().UTC()", "time.Now().UTC().Format(time.RFC3339)":
-		return true
-	}
-	expr, err := parser.ParseExpr(value)
-	if err != nil {
-		return false
-	}
-	return isSafeAssignExpr(expr)
-}
-
-// isSafeAssignExpr accepts what the normalizer already accepts for call
-// arguments and payloadMap values: refs, literals, composite literals built from
-// them (port.ReleaseTenderStockRequest{AwardID: award.ID}, time.Time{}), and
-// comparisons and boolean logic over them (a || b). Calls and other imperative
-// Go still count as raw code.
-func isSafeAssignExpr(expr ast.Expr) bool {
-	switch x := expr.(type) {
-	case *ast.ParenExpr:
-		return isSafeAssignExpr(x.X)
-	case *ast.CompositeLit:
-		if x.Type == nil || !isDotPathOrIdentExpr(x.Type) {
-			return false
-		}
-		for _, elt := range x.Elts {
-			value := elt
-			if kv, ok := elt.(*ast.KeyValueExpr); ok {
-				if _, ok := kv.Key.(*ast.Ident); !ok {
-					return false
-				}
-				value = kv.Value
-			}
-			if !isSafeAssignExpr(value) {
-				return false
-			}
-		}
-		return true
-	case *ast.UnaryExpr:
-		return (x.Op == token.NOT || x.Op == token.SUB || x.Op == token.AND) && isSafeAssignExpr(x.X)
-	case *ast.BinaryExpr:
-		switch x.Op {
-		case token.LAND, token.LOR, token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
-			return isSafeAssignExpr(x.X) && isSafeAssignExpr(x.Y)
-		}
-		return false
-	}
-	return isDotPathOrIdentExpr(expr) || isLiteralExpr(expr)
-}
-
-func isDotPathOrIdentExpr(expr ast.Expr) bool {
-	switch x := expr.(type) {
-	case *ast.ParenExpr:
-		return isDotPathOrIdentExpr(x.X)
-	case *ast.Ident:
-		return strings.TrimSpace(x.Name) != ""
-	case *ast.SelectorExpr:
-		return isDotPathOrIdentExpr(x.X) && x.Sel != nil && strings.TrimSpace(x.Sel.Name) != ""
-	case *ast.IndexExpr:
-		return isDotPathOrIdentExpr(x.X) && isSafeDotPathIndex(x.Index)
-	case *ast.IndexListExpr:
-		if !isDotPathOrIdentExpr(x.X) || len(x.Indices) == 0 {
-			return false
-		}
-		for _, idx := range x.Indices {
-			if !isSafeDotPathIndex(idx) {
-				return false
-			}
-		}
-		return true
-	default:
-		return false
-	}
-}
-
-func isSafeDotPathIndex(expr ast.Expr) bool {
-	switch x := expr.(type) {
-	case *ast.ParenExpr:
-		return isSafeDotPathIndex(x.X)
-	case *ast.BasicLit:
-		return x.Kind == token.INT || x.Kind == token.STRING || x.Kind == token.CHAR
-	case *ast.Ident:
-		return strings.TrimSpace(x.Name) != ""
-	case *ast.SelectorExpr:
-		return isDotPathOrIdentExpr(x)
-	default:
-		return false
-	}
-}
-
-func isLiteralExpr(expr ast.Expr) bool {
-	switch x := expr.(type) {
-	case *ast.ParenExpr:
-		return isLiteralExpr(x.X)
-	case *ast.BasicLit:
-		switch x.Kind {
-		case token.STRING, token.INT, token.FLOAT, token.CHAR:
-			return true
-		default:
-			return false
-		}
-	case *ast.Ident:
-		switch strings.TrimSpace(x.Name) {
-		case "true", "false", "nil":
-			return true
-		default:
-			return false
-		}
-	default:
-		return false
-	}
+	safe, _ := flowexpr.SafeSource(value)
+	return safe
 }

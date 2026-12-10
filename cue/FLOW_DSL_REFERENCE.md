@@ -95,7 +95,21 @@ UpdateOrder: schema.#Operation & {
 
 // Copy fields from request to entity
 {action: "mapping.Map", input: "req", output: "newOrder"}
+
+// A value may call a helper, a builtin, a package or a method
+{action: "mapping.Assign", to: "resp.LineCount", value: "len(req.Lines)"}
 ```
+
+Every Go expression a step holds — a `logic.Check`/`flow.If` condition, a
+`mapping.Assign` value, an argument of `logic.Call`, `service.Call`,
+`flow.Call` or a repository query, an event payload value — follows one rule:
+refs, literals, composite literals, arithmetic, comparisons, `&&`, `||`, `!`
+and calls of helpers, builtins without effects (`len`, not `append`),
+packages, methods, `s.Method` and `s.Other.Method` are allowed. A call into a
+repository (`s.XRepo…`) or the transaction manager, a func literal, a receive
+or a type assertion is refused anywhere in it (`MAPPING_ASSIGN_UNSAFE_EXPR`,
+`UNSAFE_CONDITION_EXPR`, `UNSAFE_CALL_ARG_EXPR`, …): compute that with
+`logic.Call` or a repo action first and use the result.
 
 ## Control Flow
 
