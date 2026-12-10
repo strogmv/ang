@@ -69,6 +69,11 @@ func authCookieFuncMap(auth *normalizer.AuthDef) map[string]any {
 		"CookieAuthEnabled": func() bool {
 			return cookieAuthEnabled(auth)
 		},
+		// OpaqueSessionAuth: the session is an opaque id in the store, so an
+		// answer that starts one carries no token.
+		"OpaqueSessionAuth": func() bool {
+			return auth != nil && strings.TrimSpace(auth.Mode) == "opaque_session_cookie"
+		},
 		"AuthCookieAccessField": func(rpc string) string {
 			access, _, ok := authCookieFields(auth, rpc)
 			if !ok {

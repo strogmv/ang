@@ -45,11 +45,11 @@ func accessLogExcluded(path string) bool {
 
 // sensitiveName reports whether a path parameter or query parameter is named
 // like something that grants access by itself — a share-link or signing token,
-// a webhook secret, a session id — and must never reach a log line or a
-// metric label. The request log writes no headers at all.
+// a webhook secret, a session id, a WebSocket ticket — and must never reach a
+// log line or a metric label. The request log writes no headers at all.
 func sensitiveName(name string) bool {
 	n := strings.ToLower(name)
-	for _, word := range []string{"token", "secret", "session", "password", "signature", "apikey", "api_key"} {
+	for _, word := range []string{"token", "secret", "session", "password", "signature", "apikey", "api_key", "ticket"} {
 		if strings.Contains(n, word) {
 			return true
 		}

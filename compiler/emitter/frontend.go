@@ -1733,6 +1733,14 @@ func (e *Emitter) EmitFrontendSDK(entities []ir.Entity, services []ir.Service, e
 		"QueryResourceKindForRPC": func(rpc string) string {
 			return queryOptionsKindByRPC[rpc]
 		},
+		// WSTicketPath: the route that sells WebSocket tickets ("" without
+		// opaque sessions).
+		"WSTicketPath": func() string {
+			if authCfg == nil {
+				return ""
+			}
+			return authCfg.WSTicketPath
+		},
 		"IsAuthLoginRPC": func(rpc string) bool {
 			if authCfg == nil {
 				return rpc == "LoginUser" || rpc == "RegisterUser"

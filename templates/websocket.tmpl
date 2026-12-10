@@ -145,6 +145,12 @@ func Register{{ .Name }}WSRoutes(r chi.Router, svc port.{{ .Name }}) {
 {{- range .Endpoints }}
 func handler{{ .RPC }}WS(svc port.{{ $.Name }}) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		// A ticket on the handshake (?ws_ticket=) stands for the session it was
+		// bought with; one that is no good is answered 401 here.
+		r, wsTicketOK := wsRedeemTicket(w, r)
+		if !wsTicketOK {
+			return
+		}
 		{{- $ep := . }}
 		{{- $hasParams := false }}
 		{{- if .Input.Name }}
@@ -176,9 +182,10 @@ func handler{{ .RPC }}WS(svc port.{{ $.Name }}) http.HandlerFunc {
 		{{- end }}
 		{{- if .AuthCheck }}
 		// auth.check {{ .AuthCheck }} guards this room. It runs before the
-		// upgrade, on the identity the handshake itself carries (a Bearer header,
-		// ?token= or the session cookie), so a caller it refuses gets a plain
-		// 401/403 and never a socket. The post-upgrade auth frame is not read.
+		// upgrade, on the identity the handshake itself carries (the session;
+		// without opaque sessions also a Bearer header or ?token=), so a caller
+		// it refuses gets a plain 401/403 and never a socket. The post-upgrade
+		// auth frame is not read.
 		{{- if or .AuthCheckUserField .AuthCheckCompanyField $needsUserID }}
 		wsIdent, wsIdentErr := wsHandshakeIdentity(r)
 		{{- else }}
@@ -224,8 +231,9 @@ func handler{{ .RPC }}WS(svc port.{{ $.Name }}) http.HandlerFunc {
 		{{- end }}
 		{{- else }}
 
-		// Auth happens post-upgrade: client sends { type: "auth", token: "<jwt>" } as first message.
-		// This keeps JWT out of the URL (access logs, browser history, Referer headers).
+		// The session behind the handshake (the cookie, or the one a ticket
+		// stands for). Without opaque sessions the client may instead send
+		// { type: "auth", token: "<jwt>" } as its first message.
 		{{- if $needsUserID }}
 		wsUserID, _, wsAuthErr := wsReadAuthTokenOrQuery(conn, r)
 		{{- else }}

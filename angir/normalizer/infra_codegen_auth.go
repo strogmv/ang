@@ -142,6 +142,18 @@ func (n *Normalizer) ExtractAuth(val cue.Value) (*AuthDef, error) {
 		}
 	}
 
+	// An opaque session is checked against the session store on every
+	// request; a JWT accepted beside it is checked against nothing and outlives
+	// logout-all, a password change, the idle timeout and a suspension for its
+	// whole lifetime.
+	if bearerFallback && mode == "opaque_session_cookie" {
+		return nil, fmt.Errorf("auth.jwt.bearer_fallback: opaque_session_cookie admits a request only on a live session; a bearer JWT beside it outlives logout-all, a password change, the idle timeout and a suspension. Remove bearer_fallback: browsers send the sid cookie, other clients send it in a Cookie header (a header session: X-Auth-Session)")
+	}
+	wsTicketPath, err := extractWSTicketPath(jwtVal, mode)
+	if err != nil {
+		return nil, err
+	}
+
 	for _, so := range sessionOps {
 		switch so.Credential {
 		case "", "cookie":
@@ -197,7 +209,36 @@ func (n *Normalizer) ExtractAuth(val cue.Value) (*AuthDef, error) {
 		SessionOps:                 sessionOps,
 		SessionClaims:              sessionClaims,
 		SessionExpiryClaim:         strings.TrimSpace(sessionExpiryClaim),
+		WSTicketPath:               wsTicketPath,
 	}, nil
+}
+
+// defaultWSTicketPath is where an opaque-session project hands out WebSocket
+// tickets unless auth.jwt.ws_ticket_path says otherwise.
+const defaultWSTicketPath = "/auth/ws-ticket"
+
+// extractWSTicketPath reads auth.jwt.ws_ticket_path: the POST route that trades
+// the request's session for a single-use WebSocket ticket. Only opaque
+// sessions have tickets.
+func extractWSTicketPath(jwtVal cue.Value, mode string) (string, error) {
+	path, _ := jwtVal.LookupPath(cue.ParsePath("ws_ticket_path")).String()
+	path = strings.TrimSpace(path)
+	if mode != "opaque_session_cookie" {
+		if path != "" {
+			return "", fmt.Errorf("auth.jwt.ws_ticket_path: WebSocket tickets stand for an opaque session; they need mode \"opaque_session_cookie\"")
+		}
+		return "", nil
+	}
+	if path == "" {
+		return defaultWSTicketPath, nil
+	}
+	if !strings.HasPrefix(path, "/") {
+		return "", fmt.Errorf("auth.jwt.ws_ticket_path %q: must start with /", path)
+	}
+	if strings.ContainsAny(path, "{}") {
+		return "", fmt.Errorf("auth.jwt.ws_ticket_path %q: a fixed route, no path parameters", path)
+	}
+	return path, nil
 }
 
 // ExtractSession parses #Session definition from infra.

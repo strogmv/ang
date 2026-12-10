@@ -20,8 +20,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/gorilla/websocket"
 
+	"{{GoModule}}/internal/pkg/errors"
 	"{{GoModule}}/internal/pkg/logger"
 )
 
@@ -124,10 +126,11 @@ type wsDirect struct {
 // ended, so it stops reconnecting and goes to sign-in.
 const wsSessionCloseCode = 4401
 
-// wsWatchedSessionID returns the cookie session behind a socket that was
-// authenticated by it, or "" when a token authenticated it.
+// wsWatchedSessionID returns the opaque session behind a socket (the cookie,
+// a header session or the one a ticket stood for), or "" without opaque
+// sessions, where a token authenticated it.
 func wsWatchedSessionID(r *http.Request) string {
-	if !opaqueSessionEnabled() || r.URL.Query().Get("token") != "" {
+	if !opaqueSessionEnabled() {
 		return ""
 	}
 	payload, err := resolveOpaqueSession(r, false)
@@ -503,30 +506,36 @@ type wsIdentity struct {
 }
 
 // wsHandshakeIdentity authenticates the handshake request itself, before the
-// upgrade: a JWT in an Authorization: Bearer header (non-browser clients) or
-// in ?token=, else the session cookie. An endpoint with a
-// per-room access check needs it, because the check has to refuse the caller
-// with a status code, and after the upgrade there is none to send. Clients
-// that authenticate with the post-upgrade auth frame cannot open such rooms.
-// A session that ended comes back as the session store's error, so the
-// caller can answer it like any other request.
+// upgrade. An endpoint with a per-room access check needs it, because the
+// check has to refuse the caller with a status code, and after the upgrade
+// there is none to send. Clients that authenticate with the post-upgrade auth
+// frame cannot open such rooms. A session that ended comes back as the
+// session store's error, so the caller can answer it like any other request.
+//
+// With opaque sessions only the session counts: the cookie, a header session
+// (X-Auth-Session, from a client that can set headers) or the session a
+// redeemed ticket stands for. A JWT, in a header or in ?token=, would outlive
+// the session it came from. Without them: a JWT in Authorization: Bearer or
+// ?token=, else the session cookie.
 func wsHandshakeIdentity(r *http.Request) (wsIdentity, error) {
-	raw := strings.TrimSpace(r.Header.Get("Authorization"))
-	if len(raw) > 7 && strings.EqualFold(raw[:7], "bearer ") {
-		raw = strings.TrimSpace(raw[7:])
-	} else {
-		raw = strings.TrimSpace(r.URL.Query().Get("token"))
-	}
-	if raw != "" {
-		claims, err := parseAndVerifyJWT(raw)
-		if err != nil {
-			return wsIdentity{}, fmt.Errorf("ws auth: %w", err)
+	if !opaqueSessionEnabled() {
+		raw := strings.TrimSpace(r.Header.Get("Authorization"))
+		if len(raw) > 7 && strings.EqualFold(raw[:7], "bearer ") {
+			raw = strings.TrimSpace(raw[7:])
+		} else {
+			raw = strings.TrimSpace(r.URL.Query().Get("token"))
 		}
-		ident := wsIdentity{UserID: getStringClaim(claims, authUserClaim), CompanyID: getStringClaim(claims, authCompanyClaim)}
-		if ident.UserID == "" {
-			return wsIdentity{}, fmt.Errorf("ws auth: token has no user")
+		if raw != "" {
+			claims, err := parseAndVerifyJWT(raw)
+			if err != nil {
+				return wsIdentity{}, fmt.Errorf("ws auth: %w", err)
+			}
+			ident := wsIdentity{UserID: getStringClaim(claims, authUserClaim), CompanyID: getStringClaim(claims, authCompanyClaim)}
+			if ident.UserID == "" {
+				return wsIdentity{}, fmt.Errorf("ws auth: token has no user")
+			}
+			return ident, nil
 		}
-		return ident, nil
 	}
 	claims, err := authClaimsFromCookieSession(r)
 	if err != nil {
@@ -540,12 +549,31 @@ func wsHandshakeIdentity(r *http.Request) (wsIdentity, error) {
 }
 
 // wsReadAuthTokenOrQuery authenticates a WebSocket connection using the same
-// credentials as the HTTP API. It first checks for a JWT in the ?token= query
-// parameter, then the configured auth cookie (including opaque sid sessions),
-// and finally falls back to the JSON auth frame protocol. Supporting the cookie
+// credentials as the HTTP API. With opaque sessions that is the session alone
+// (the cookie, a header session, or the one a redeemed ticket stands for); a
+// socket without one is closed as a session that ended (4401), so the client
+// signs in again instead of reconnecting, and one the store could not check
+// as "try again later" (1013). Without opaque sessions it first checks for a
+// JWT in the ?token= query parameter, then the configured auth cookie, and
+// finally falls back to the JSON auth frame protocol. Supporting the cookie
 // here is important for browser clients because WebSocket handshakes include
 // cookies, while JavaScript cannot attach an Authorization header.
 func wsReadAuthTokenOrQuery(conn *websocket.Conn, r *http.Request) (userID string, companyID string, err error) {
+	if opaqueSessionEnabled() {
+		claims, sessionErr := authClaimsFromCookieSession(r)
+		if sessionErr == nil {
+			if ac := authContextFromClaims(claims); ac.UserID != "" {
+				return ac.UserID, ac.CompanyID, nil
+			}
+		}
+		code, reason := wsSessionCloseCode, "session required"
+		if _, down := sessionErr.(*sessionStoreError); down {
+			code, reason = websocket.CloseTryAgainLater, "session store unavailable"
+		}
+		conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(code, reason))
+		conn.Close()
+		return "", "", fmt.Errorf("ws auth: no live session: %v", sessionErr)
+	}
 	if raw := r.URL.Query().Get("token"); raw != "" {
 		claims, clErr := parseAndVerifyJWT(raw)
 		if clErr != nil {
@@ -562,4 +590,61 @@ func wsReadAuthTokenOrQuery(conn *websocket.Conn, r *http.Request) (userID strin
 		}
 	}
 	return wsReadAuthToken(conn)
+}
+
+// wsRedeemTicket spends the ticket a handshake presents (?ws_ticket=) and
+// returns the request carrying the session the ticket was bought with; every
+// later session lookup of the handshake sees that session (sessionCredential),
+// whatever cookie the browser sends. No ticket: the request as it came. A
+// ticket that is unknown, spent, expired or for another purpose is answered
+// 401 WS_TICKET_INVALID, a store that cannot be asked 503, and false returned.
+func wsRedeemTicket(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
+	raw := strings.TrimSpace(r.URL.Query().Get(wsTicketQueryParam))
+	if raw == "" || !opaqueSessionEnabled() {
+		return r, true
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), sessionStoreTimeout)
+	defer cancel()
+	rec, err := takeWSTicket(ctx, raw)
+	if err != nil {
+		writeSessionFailure(w, r, &sessionStoreError{err: err})
+		return r, false
+	}
+	if rec == nil || rec.Purpose != wsTicketPurpose || rec.SessionID == "" || time.Now().Unix() >= rec.ExpiresAt {
+		errors.WriteError(w, r, errors.New(http.StatusUnauthorized, "WS_TICKET_INVALID", "The connection ticket is unknown, spent or expired; ask for a new one"))
+		return r, false
+	}
+	return r.WithContext(context.WithValue(r.Context(), wsTicketSessionKey{}, wsTicketSession{SessionID: rec.SessionID, Header: rec.Header})), true
+}
+
+// handleWSTicket sells a ticket for one WebSocket handshake of the session the
+// request presents (the cookie, or X-Auth-Session for a header session). It
+// does not count as activity: reconnecting sockets must not keep an idle
+// session alive.
+func handleWSTicket(w http.ResponseWriter, r *http.Request) {
+	payload, err := resolveOpaqueSession(r, false)
+	if err != nil {
+		if !writeSessionFailure(w, r, err) {
+			errors.WriteError(w, r, errors.New(http.StatusUnauthorized, "Unauthorized", "Valid session required"))
+		}
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), sessionStoreTimeout)
+	defer cancel()
+	ticket, err := issueWSTicket(ctx, payload)
+	if err != nil {
+		writeSessionFailure(w, r, &sessionStoreError{err: err})
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"ticket": ticket, "expiresIn": int(wsTicketTTL / time.Second)})
+}
+
+// RegisterWSTicketRoute mounts POST authWSTicketPath (opaque sessions only).
+func RegisterWSTicketRoute(r chi.Router) {
+	if !opaqueSessionEnabled() || authWSTicketPath == "" {
+		return
+	}
+	r.Post(authWSTicketPath, handleWSTicket)
 }

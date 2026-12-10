@@ -49,4 +49,15 @@
 	{{- end }}
 {{- end }}
 	{{- end }}
+	{{- if .WebSocketServices }}
+	// Tickets for the WebSocket handshake of a session the browser cannot
+	// send on it (a header session); opaque sessions only.
+	{{- if $.Roles }}
+	if serveAPI {
+		transport.RegisterWSTicketRoute(r)
+	}
+	{{- else }}
+	transport.RegisterWSTicketRoute(r)
+	{{- end }}
+	{{- end }}
 {{ end }}

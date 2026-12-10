@@ -75,6 +75,21 @@ func (s *Store) Set(ctx context.Context, key string, value []byte, ttl time.Dura
 	return s.note(s.client.Set(ctx, key, value, ttl).Err())
 }
 
+// Take reads and deletes key in one step (GETDEL): a one-time value — a
+// WebSocket ticket — redeemed by two replicas at once goes to one of them.
+func (s *Store) Take(ctx context.Context, key string) ([]byte, error) {
+	ctx, cancel, err := s.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+	val, err := s.client.GetDel(ctx, key).Bytes()
+	if errors.Is(err, redis.Nil) {
+		return nil, nil
+	}
+	return val, s.note(err)
+}
+
 func (s *Store) Delete(ctx context.Context, key string) error {
 	ctx, cancel, err := s.begin(ctx)
 	if err != nil {

@@ -127,12 +127,22 @@ const (
 	// How long an ended session keeps its tombstone.
 	sessionEndedGrace = time.Hour
 	// A header session (credential: "header") travels in this request
-	// header, read before the session cookie; a WebSocket handshake, which
-	// cannot carry headers from a browser, sends it as this query parameter.
+	// header, read before the session cookie. A browser cannot put a header
+	// on a WebSocket handshake: such a tab buys a ticket for its session
+	// (authWSTicketPath) and the handshake presents the ticket instead. No
+	// session id ever travels in a URL.
 	authSessionHeaderName = "X-Auth-Session"
-	authSessionQueryParam = "auth_session"
 	authSessionCredentialHeader = "header"
+	// A WebSocket ticket rides the handshake in this query parameter, opens
+	// one socket of the session it was bought with, and lives wsTicketTTL.
+	wsTicketQueryParam = "ws_ticket"
+	wsTicketPurpose    = "ws"
+	wsTicketTTL        = 30 * time.Second
 )
+
+// authWSTicketPath is the POST route that sells WebSocket tickets
+// (auth.jwt.ws_ticket_path); empty without opaque sessions.
+const authWSTicketPath = "{{ .WSTicketPath }}"
 
 // authSessionClaims are the access-token claims a session keeps
 // (auth.jwt.session_claims); authSessionExpiryClaim, when set, names the claim
@@ -1147,13 +1157,13 @@ func sessionCredential(r *http.Request) (string, bool) {
 	if r == nil {
 		return "", false
 	}
+	// A WebSocket handshake that redeemed a ticket (wsRedeemTicket) is the
+	// session the ticket was bought with, whatever cookie the browser sends.
+	if t, ok := r.Context().Value(wsTicketSessionKey{}).(wsTicketSession); ok && t.SessionID != "" {
+		return t.SessionID, t.Header
+	}
 	if v := strings.TrimSpace(r.Header.Get(authSessionHeaderName)); v != "" {
 		return v, true
-	}
-	if strings.EqualFold(strings.TrimSpace(r.Header.Get("Upgrade")), "websocket") {
-		if v := strings.TrimSpace(r.URL.Query().Get(authSessionQueryParam)); v != "" {
-			return v, true
-		}
 	}
 	if cookie, err := r.Cookie(authSessionCookieName); err == nil && strings.TrimSpace(cookie.Value) != "" {
 		return strings.TrimSpace(cookie.Value), false
@@ -1165,6 +1175,132 @@ func sessionCredential(r *http.Request) (string, bool) {
 func requestHasHeaderSession(r *http.Request) bool {
 	_, header := sessionCredential(r)
 	return header
+}
+
+// ── WebSocket tickets ────────────────────────────────────────────────────────
+// A browser sends only cookies on a WebSocket handshake. A tab whose session
+// is a header session buys a ticket for it first (POST authWSTicketPath with
+// X-Auth-Session): a random value that opens one socket of that session
+// within wsTicketTTL. The store keeps only the ticket's hash, redeeming it
+// deletes it in the same step, and the session behind it is checked like any
+// request's — a ticket of a session that ended opens nothing. A ticket is no
+// credential anywhere else.
+
+// wsTicketSessionKey carries, in a handshake's context, the session a
+// redeemed ticket stands for (sessionCredential reads it first).
+type wsTicketSessionKey struct{}
+
+type wsTicketSession struct {
+	SessionID string
+	Header    bool
+}
+
+type wsTicketRecord struct {
+	SessionID string `json:"sid"`
+	Header    bool   `json:"hdr,omitempty"`
+	Purpose   string `json:"purpose"`
+	ExpiresAt int64  `json:"exp"`
+}
+
+// stateTaker is a state store that reads and deletes a key in one step
+// (Redis GETDEL): of two replicas redeeming one ticket at once, one gets it.
+type stateTaker interface {
+	Take(ctx context.Context, key string) ([]byte, error)
+}
+
+// The Redis store SetRedisClient wires is one.
+var _ stateTaker = (*statestoreredis.Store)(nil)
+
+var (
+	// wsTicketTakeMu makes read-then-delete one step for a store without Take
+	// (within one process).
+	wsTicketTakeMu     sync.Mutex
+	authWSTicketMemory = map[string]wsTicketRecord{}
+)
+
+func wsTicketKey(ticket string) string {
+	sum := sha256.Sum256([]byte(strings.TrimSpace(ticket)))
+	return "auth_ws_ticket:" + base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+// issueWSTicket files a ticket for the session behind payload.
+func issueWSTicket(ctx context.Context, payload *opaqueSessionPayload) (string, error) {
+	if payload == nil || strings.TrimSpace(payload.ID) == "" {
+		return "", fmt.Errorf("ws ticket: no session")
+	}
+	ticket, err := generateOpaqueSessionID()
+	if err != nil {
+		return "", err
+	}
+	rec := wsTicketRecord{
+		SessionID: payload.ID,
+		Header:    payload.Credential == authSessionCredentialHeader,
+		Purpose:   wsTicketPurpose,
+		ExpiresAt: time.Now().Add(wsTicketTTL).Unix(),
+	}
+	if authSessionStore != nil {
+		raw, err := json.Marshal(rec)
+		if err != nil {
+			return "", err
+		}
+		if err := authSessionStore.Set(ctx, wsTicketKey(ticket), raw, wsTicketTTL); err != nil {
+			return "", err
+		}
+		return ticket, nil
+	}
+	now := time.Now().Unix()
+	authSessionMu.Lock()
+	defer authSessionMu.Unlock()
+	for key, old := range authWSTicketMemory {
+		if now >= old.ExpiresAt {
+			delete(authWSTicketMemory, key)
+		}
+	}
+	authWSTicketMemory[wsTicketKey(ticket)] = rec
+	return ticket, nil
+}
+
+// takeWSTicket returns the ticket's record and deletes it; nil when the store
+// does not hold it (never issued, spent or expired).
+func takeWSTicket(ctx context.Context, ticket string) (*wsTicketRecord, error) {
+	key := wsTicketKey(ticket)
+	if authSessionStore == nil {
+		authSessionMu.Lock()
+		rec, ok := authWSTicketMemory[key]
+		delete(authWSTicketMemory, key)
+		authSessionMu.Unlock()
+		if !ok {
+			return nil, nil
+		}
+		return &rec, nil
+	}
+	var raw []byte
+	if taker, ok := authSessionStore.(stateTaker); ok {
+		v, err := taker.Take(ctx, key)
+		if err != nil {
+			return nil, err
+		}
+		raw = v
+	} else {
+		wsTicketTakeMu.Lock()
+		v, err := authSessionStore.Get(ctx, key)
+		if err == nil && len(v) > 0 {
+			err = authSessionStore.Delete(ctx, key)
+		}
+		wsTicketTakeMu.Unlock()
+		if err != nil {
+			return nil, err
+		}
+		raw = v
+	}
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var rec wsTicketRecord
+	if err := json.Unmarshal(raw, &rec); err != nil {
+		return nil, nil
+	}
+	return &rec, nil
 }
 
 // writeHeaderSession starts a header session for the token pair and returns
@@ -1821,20 +1957,21 @@ func AuthMiddleware(next http.Handler) http.Handler {
 					claims, err = tryRefreshCookieSession(w, r)
 				}
 			}
+{{- /* An opaque session is the only credential of its mode: a JWT beside it
+     would outlive the session (the normalizer refuses bearer_fallback there). */}}
+{{- if and .BearerFallback (ne .Mode "opaque_session_cookie") }}
 			if err != nil || claims == nil {
-{{- if .BearerFallback }}
+				// bearer_fallback: a client without the cookie sends the JWT in
+				// Authorization, never in the URL.
 				token := strings.TrimSpace(r.Header.Get("Authorization"))
-				if token == "" {
-					token = strings.TrimSpace(r.URL.Query().Get("token"))
-				}
 				if strings.HasPrefix(strings.ToLower(token), "bearer ") {
 					token = strings.TrimSpace(token[7:])
 				}
 				if token != "" {
 					claims, err = parseAndVerifyJWT(token)
 				}
-{{- end }}
 			}
+{{- end }}
 			if err != nil || claims == nil {
 				if writeSessionFailure(w, r, sessionErr) {
 					return

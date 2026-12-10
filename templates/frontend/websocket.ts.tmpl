@@ -1,5 +1,5 @@
 // This file is auto-generated. Do not edit.
-import { useAuthStore, withHeaderAuthSession } from './auth-store';
+import { AUTH_SESSION_HEADER, getHeaderAuthSession, useAuthStore } from './auth-store';
 import type * as Types from './types';
 
 export type EventMap = {
@@ -74,6 +74,49 @@ export const WS_SESSION_ENDED_CLOSE_CODE = 4401;
 export const WS_ACCESS_REVOKED_CLOSE_CODE = 4403;
 
 let sessionEndedListener: (() => void) | null = null;
+
+/**
+ * A browser sends only cookies on a WebSocket handshake. A tab whose session is
+ * a header session (X-Auth-Session) first buys a ticket for it here: a random
+ * value that opens one socket of that session within half a minute. The
+ * session id itself never goes into a URL. Without a header session the
+ * socket rides the session cookie and needs no ticket.
+ */
+export const WS_TICKET_PATH = '{{ WSTicketPath }}';
+
+/** The session a ticket was asked for has ended: the socket must not reconnect. */
+export class WebSocketSessionEndedError extends Error {}
+
+/** The socket URL this tab dials: with a fresh ticket when its session is a header session. */
+export const webSocketUrlWithTicket = async (url: string): Promise<string> => {
+  const sessionId = getHeaderAuthSession();
+  if (!sessionId) {
+    return url;
+  }
+  if (!WS_TICKET_PATH) {
+    throw new Error('WebSocket: a header session needs a ticket route (auth.jwt.ws_ticket_path)');
+  }
+  const target = new URL(url, typeof window !== 'undefined' ? window.location.href : undefined);
+  const secure = target.protocol === 'wss:' || target.protocol === 'https:';
+  const response = await fetch(`${secure ? 'https:' : 'http:'}//${target.host}${WS_TICKET_PATH}`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { [AUTH_SESSION_HEADER]: sessionId, 'Content-Type': 'application/json' },
+    body: '{}',
+  });
+  if (response.status === 401) {
+    throw new WebSocketSessionEndedError('WebSocket: the session ended');
+  }
+  if (!response.ok) {
+    throw new Error(`WebSocket ticket: HTTP ${response.status}`);
+  }
+  const { ticket } = (await response.json()) as { ticket?: string };
+  if (!ticket) {
+    throw new Error('WebSocket ticket: empty answer');
+  }
+  target.searchParams.set('ws_ticket', ticket);
+  return target.toString();
+};
 
 /**
  * Called once per socket the server closed because its session ended. Such a
@@ -197,94 +240,119 @@ export class WebSocketClient<T = WSMessage> {
     this.clearReconnectTimer();
     this.setState(this.reconnectAttempts > 0 || this.state === 'reconnecting' ? 'reconnecting' : 'connecting');
 
-    this.connectPromise = new Promise((resolve, reject) => {
-      let opened = false;
-      let settled = false;
-
-      const rejectOnce = (error: unknown) => {
-        if (settled) {
-          return;
-        }
-        settled = true;
+    this.connectPromise = (async () => {
+      let url: string;
+      try {
+        url = await webSocketUrlWithTicket(this.url);
+      } catch (error) {
         this.connectPromise = null;
-        reject(error instanceof Error ? error : new Error(String(error || 'WebSocket connection failed')));
-      };
-
-      const resolveOnce = () => {
-        if (settled) {
-          return;
-        }
-        settled = true;
-        this.connectPromise = null;
-        resolve();
-      };
-
-      this.ws = new WebSocket(withHeaderAuthSession(this.url));
-
-      this.ws.onopen = () => {
-        opened = true;
-        this.reconnectAttempts = 0;
-        this.sendAuthFrame();
-        this.flushSubscribedRooms();
-        this.flushPendingMessages();
-        this.startHeartbeat();
-        this.setState('connected');
-        wsLogger.info('WS Connected');
-        resolveOnce();
-      };
-
-      this.ws.onmessage = (event) => {
-        this.acknowledgeHeartbeat();
-        try {
-          const message = JSON.parse(event.data) as WSMessage | InternalWSMessage;
-          if (message?.type === 'pong') {
-            return;
-          }
-          const typed = message as WSMessage;
-          this.anyListeners.forEach((listener) => listener(message as T));
-          const bucket = this.listeners.get(String(typed?.type));
-          if (bucket) {
-            bucket.forEach((listener) => listener(typed));
-          }
-        } catch (e) {
-          wsLogger.error('WS Parse error', e);
-        }
-      };
-
-      this.ws.onclose = (event) => {
-        this.stopHeartbeat();
-        if (this.ws?.readyState === WebSocket.CLOSED || this.ws?.readyState === WebSocket.CLOSING) {
-          this.ws = null;
-        }
-        this.connectPromise = null;
-        if (!opened) {
-          rejectOnce(new Error(`WebSocket closed before open (${event.code})`));
-        }
-        if (event.code === WS_SESSION_ENDED_CLOSE_CODE) {
+        if (error instanceof WebSocketSessionEndedError) {
           this.shouldReconnect = false;
+          this.setState('disconnected');
           try {
             sessionEndedListener?.();
           } catch (listenerError) {
             wsLogger.error('WS session-ended listener failed', listenerError);
           }
-        }
-        if (this.shouldReconnect) {
+        } else if (this.shouldReconnect) {
           this.scheduleReconnect();
-        } else {
-          this.setState('disconnected');
         }
-      };
+        throw error;
+      }
+      if (!this.shouldReconnect) {
+        // closed while the ticket was on its way
+        this.connectPromise = null;
+        return;
+      }
+      await new Promise<void>((resolve, reject) => {
+        let opened = false;
+        let settled = false;
 
-      this.ws.onerror = (err) => {
-        wsLogger.error('WS Error', err);
-        if (!opened) {
-          rejectOnce(new Error('WebSocket connection error'));
+        const rejectOnce = (error: unknown) => {
+          if (settled) {
+            return;
+          }
+          settled = true;
+          this.connectPromise = null;
+          reject(error instanceof Error ? error : new Error(String(error || 'WebSocket connection failed')));
+        };
+
+        const resolveOnce = () => {
+          if (settled) {
+            return;
+          }
+          settled = true;
+          this.connectPromise = null;
+          resolve();
+        };
+
+        this.ws = new WebSocket(url);
+
+        this.ws.onopen = () => {
+          opened = true;
+          this.reconnectAttempts = 0;
+          this.sendAuthFrame();
+          this.flushSubscribedRooms();
+          this.flushPendingMessages();
+          this.startHeartbeat();
+          this.setState('connected');
+          wsLogger.info('WS Connected');
+          resolveOnce();
+        };
+
+        this.ws.onmessage = (event) => {
+          this.acknowledgeHeartbeat();
           try {
-            this.ws?.close();
-          } catch {}
-        }
-      };
-    });
+            const message = JSON.parse(event.data) as WSMessage | InternalWSMessage;
+            if (message?.type === 'pong') {
+              return;
+            }
+            const typed = message as WSMessage;
+            this.anyListeners.forEach((listener) => listener(message as T));
+            const bucket = this.listeners.get(String(typed?.type));
+            if (bucket) {
+              bucket.forEach((listener) => listener(typed));
+            }
+          } catch (e) {
+            wsLogger.error('WS Parse error', e);
+          }
+        };
+
+        this.ws.onclose = (event) => {
+          this.stopHeartbeat();
+          if (this.ws?.readyState === WebSocket.CLOSED || this.ws?.readyState === WebSocket.CLOSING) {
+            this.ws = null;
+          }
+          this.connectPromise = null;
+          if (!opened) {
+            rejectOnce(new Error(`WebSocket closed before open (${event.code})`));
+          }
+          if (event.code === WS_SESSION_ENDED_CLOSE_CODE) {
+            this.shouldReconnect = false;
+            try {
+              sessionEndedListener?.();
+            } catch (listenerError) {
+              wsLogger.error('WS session-ended listener failed', listenerError);
+            }
+          }
+          if (this.shouldReconnect) {
+            this.scheduleReconnect();
+          } else {
+            this.setState('disconnected');
+          }
+        };
+
+        this.ws.onerror = (err) => {
+          wsLogger.error('WS Error', err);
+          if (!opened) {
+            rejectOnce(new Error('WebSocket connection error'));
+            try {
+              this.ws?.close();
+            } catch {}
+          }
+        };
+      });
+    })();
 
     return this.connectPromise;
   }
