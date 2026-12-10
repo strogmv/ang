@@ -23,10 +23,10 @@ import (
 	{{- if .HasStreaming }}
 	"strings"
 	{{- end }}
-	{{- if .HasQueryParse }}
+	{{- if .Params.Strconv }}
 	"strconv"
 	{{- end }}
-	{{- if .HasTimeParse }}
+	{{- if .Params.Time }}
 	"time"
 	{{- end }}
 
@@ -163,10 +163,10 @@ func handler{{ .RPC }}(svc port.{{ $.Name }}) http.HandlerFunc {
 		{{- if .AuthCheck }}
 		{{- $ep := . }}
 		var authReq port.{{ .AuthCheck }}Request
-		{{- range .Input.Fields }}
+		{{- range .AuthCheckInput.Fields }}
 		{{- $param := ParamForField $ep.Path .Name }}
 		{{- if ne $param "" }}
-		authReq.{{ .Name | ExportName }} = chi.URLParam(r, "{{ $param }}")
+{{ PlainParamCodeTo "authReq" . "path" $param }}
 		{{- end }}
 		{{- end }}
 		{{- if .AuthCheckHasCompanyID }}

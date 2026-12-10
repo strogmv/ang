@@ -161,7 +161,9 @@ A GET handler reads its request from the query string. Without `@query` a
 field is read as before: `int`, `int64`, `float64`, `bool` and `time.Time` (RFC
 3339) fields are parsed, a value that does not parse is a 400, `string` fields
 are copied; a list, a map or an object fails the build (`[...string]` reads
-with `@query()`). Path parameters are parsed the same way. `@query` on an input field makes it a typed
+with `@query()`). Path parameters are parsed the same way, also in a
+WebSocket handler and into the request of an `auth.check`, which gets its own
+field types. `@query` on an input field makes it a typed
 parameter, field by field. The query key is the field's JSON name, the key the
 TypeScript SDK sends:
 

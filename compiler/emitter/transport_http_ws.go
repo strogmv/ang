@@ -31,16 +31,7 @@ func (e *Emitter) EmitHTTP(irEndpoints []ir.Endpoint, irServices []ir.Service, i
 	for name, fn := range authCookieFuncMap(auth) {
 		funcMap[name] = fn
 	}
-	funcMap["ParamForField"] = func(path, field string) string {
-		normalizedField := strings.ToLower(strings.ReplaceAll(field, "_", ""))
-		for _, p := range pathParams(path) {
-			normalizedParam := strings.ToLower(strings.ReplaceAll(p, "_", ""))
-			if normalizedParam == normalizedField {
-				return p
-			}
-		}
-		return ""
-	}
+	funcMap["ParamForField"] = paramForField
 	funcMap["JoinQuoted"] = func(items []string) string {
 		if len(items) == 0 {
 			return ""
@@ -67,6 +58,7 @@ func (e *Emitter) EmitHTTP(irEndpoints []ir.Endpoint, irServices []ir.Service, i
 	}
 	funcMap["QueryParamCode"] = renderQueryParamCode
 	funcMap["PlainParamCode"] = renderPlainParamCode
+	funcMap["PlainParamCodeTo"] = renderPlainParamCodeTo
 	funcMap["HeaderParam"] = func(f normalizer.Field) string {
 		return normalizer.FieldHeaderName(f.Metadata)
 	}
@@ -157,9 +149,11 @@ func (e *Emitter) EmitHTTP(irEndpoints []ir.Endpoint, irServices []ir.Service, i
 			return fmt.Errorf("missing method %s for service %s", ep.RPC, ep.ServiceName)
 		}
 		authCheckHasCompanyID := false
+		var authCheckInput normalizer.Entity
 		if ep.AuthCheck != "" {
 			if authMethod, ok := methods[ep.AuthCheck]; ok {
 				authCheckHasCompanyID = hasField(authMethod.Input, "companyId")
+				authCheckInput = authMethod.Input
 			}
 		}
 		ep.Errors = method.Throws
@@ -180,6 +174,7 @@ func (e *Emitter) EmitHTTP(irEndpoints []ir.Endpoint, irServices []ir.Service, i
 			Output:                method.Output,
 			Broadcasts:            broadcasts,
 			AuthCheckHasCompanyID: authCheckHasCompanyID,
+			AuthCheckInput:        authCheckInput,
 			HasBodyField:          rawbody.Passthrough(method, ep.Path),
 			File:                  normalizer.MethodFileOutput(method.Metadata),
 			RoomField: func() string {
@@ -201,35 +196,17 @@ func (e *Emitter) EmitHTTP(irEndpoints []ir.Endpoint, irServices []ir.Service, i
 		if ep.View != "" {
 			groups[ep.ServiceName].HasViews = true
 		}
-		pathParamsByField := func(path string, fields []normalizer.Field) bool {
-			for _, f := range fields {
-				normalizedField := strings.ToLower(strings.ReplaceAll(f.Name, "_", ""))
-				for _, p := range pathParams(path) {
-					normalizedParam := strings.ToLower(strings.ReplaceAll(p, "_", ""))
-					if normalizedParam != normalizedField {
-						continue
-					}
-					if plainParamPackage(f.Type) != "" {
-						return true
-					}
+		// The handler parses every input and auth.check field that is a path
+		// parameter and a GET input without @query from the query string; the
+		// rest comes from JSON or the typed @query helpers in query_params.go.
+		params := &groups[ep.ServiceName].Params
+		params.addPathFields(ep.Path, method.Input.Fields)
+		params.addPathFields(ep.Path, authCheckInput.Fields)
+		if strings.ToUpper(ep.Method) == "GET" {
+			for _, f := range method.Input.Fields {
+				if normalizer.FieldQueryParam(f.Metadata) == nil {
+					params.add(f.Type)
 				}
-			}
-			return false
-		}
-		// The handler parses a GET input without @query from the query
-		// string and any input that is a path parameter; the rest comes from
-		// JSON or the typed @query helpers in query_params.go.
-		isGet := strings.ToUpper(ep.Method) == "GET"
-		for _, f := range method.Input.Fields {
-			inPath := pathParamsByField(ep.Path, []normalizer.Field{f})
-			if !inPath && (!isGet || normalizer.FieldQueryParam(f.Metadata) != nil) {
-				continue
-			}
-			switch plainParamPackage(f.Type) {
-			case "strconv":
-				groups[ep.ServiceName].HasQueryParse = true
-			case "time":
-				groups[ep.ServiceName].HasTimeParse = true
 			}
 		}
 		if strings.ToUpper(ep.Method) == "GET" && method.Output.Name != "" && normalizer.MethodFileOutput(method.Metadata) == nil {
@@ -268,8 +245,7 @@ func (e *Emitter) EmitHTTP(irEndpoints []ir.Endpoint, irServices []ir.Service, i
 		httpOnly := HttpServiceGroup{
 			Name:           group.Name,
 			HasViews:       group.HasViews,
-			HasQueryParse:  group.HasQueryParse,
-			HasTimeParse:   group.HasTimeParse,
+			Params:         group.Params,
 			HasETag:        group.HasETag,
 			HasStreaming:   group.HasStreaming,
 			HasBroadcast:   hasBroadcastInGroup,
@@ -415,16 +391,8 @@ func (e *Emitter) EmitWebSocket(irEndpoints []ir.Endpoint, irServices []ir.Servi
 			// Auth is excluded: WS auth happens post-upgrade via first message frame.
 			return buildMiddlewareListFull(ep.Endpoint, false, false, true)
 		},
-		"ParamForField": func(path, field string) string {
-			normalizedField := strings.ToLower(strings.ReplaceAll(field, "_", ""))
-			for _, p := range pathParams(path) {
-				normalizedParam := strings.ToLower(strings.ReplaceAll(p, "_", ""))
-				if normalizedParam == normalizedField {
-					return p
-				}
-			}
-			return ""
-		},
+		"ParamForField":    paramForField,
+		"PlainParamCodeTo": renderPlainParamCodeTo,
 		"stringsEqualFold": strings.EqualFold,
 		"HasInputField": func(input normalizer.Entity, name string) bool {
 			for _, f := range input.Fields {
@@ -540,6 +508,8 @@ func (e *Emitter) EmitWebSocket(irEndpoints []ir.Endpoint, irServices []ir.Servi
 			authCheckUserField = exportedFieldName(authMethod.Input, "userId")
 			groups[ep.ServiceName].HasAuthCheck = true
 		}
+		groups[ep.ServiceName].Params.addPathFields(ep.Path, method.Input.Fields)
+		groups[ep.ServiceName].Params.addPathFields(ep.Path, authCheckInput.Fields)
 		// A per-room check guards the room in the path. Dynamic subscribe
 		// frames would let the socket join other rooms without it.
 		allowDynamicRooms := ep.AuthCheck == "" && hasDynamicRoomSiblings(ep, endpoints)

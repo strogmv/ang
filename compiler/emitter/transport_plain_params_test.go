@@ -97,17 +97,112 @@ func TestEmitHTTPParsesEveryScalarWithoutQueryAttribute(t *testing.T) {
 	// The handler files are only gofmt'ed: the template's imports must be
 	// exactly the packages the parse code uses.
 	for _, file := range []string{"orders.go", "feed.go"} {
-		requireImportsMatchReferences(t, filepath.Join(root, "internal", "transport", "http", file))
+		requireImportsMatchReferences(t, filepath.Join(root, "internal", "transport", "http", file), nil, "validate")
 	}
 }
 
-func requireImportsMatchReferences(t *testing.T, path string) {
+// A WebSocket handler and an auth.check request read a path parameter the
+// way an HTTP handler does (backlog 86): an int64 tenderId used to be
+// assigned the raw string, in a file that imported neither strconv nor, without
+// an auth.check, errors.
+func TestEmitWebSocketParsesPathParameters(t *testing.T) {
+	t.Parallel()
+	for _, check := range []string{"", "CheckTenderAccess"} {
+		endpoints, services := wsAuthCheckFixture(check)
+		for _, m := range services[0].Methods {
+			m.Input.Fields[0].Type = ir.TypeRef{Kind: ir.KindInt64}
+		}
+		src, err := emitWS(t, endpoints, services)
+		if err != nil {
+			t.Fatalf("check %q: %v", check, err)
+		}
+		wants := []string{
+			`if v := chi.URLParam(r, "tenderId"); v != "" {`,
+			`if i, err := strconv.ParseInt(v, 10, 64); err == nil {`,
+			`req.TenderID = i`,
+			`errors.NewValidationError("Invalid path", map[string]string{"tenderId": "must be integer"})`,
+		}
+		if check != "" {
+			wants = append(wants, `authReq.TenderID = i`)
+		}
+		for _, want := range wants {
+			if !strings.Contains(src, want) {
+				t.Fatalf("check %q: handler lacks %q:\n%s", check, want, src)
+			}
+		}
+		if strings.Contains(src, "TenderID = chi.URLParam") {
+			t.Fatalf("check %q: handler assigns the raw path text to an int64:\n%s", check, src)
+		}
+		requireImportsMatchReferences(t, "ws_bids.go", []byte(src), "wsUpgrader", "wsDroppedBroadcasts")
+	}
+}
+
+// An HTTP endpoint's auth.check request is filled from the path with the
+// check's own field types, parsed (backlog 86).
+func TestEmitHTTPParsesAuthCheckPathParameters(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	em := New(root, filepath.Join(root, "sdk"), "templates")
+	em.GoModule = "example.com/shop"
+	i64 := ir.TypeRef{Kind: ir.KindInt64}
+	schema := &ir.Schema{
+		Services: []ir.Service{{
+			Name: "Bids",
+			Methods: []ir.Method{{
+				Name: "ListBids",
+				Input: &ir.Entity{Name: "ListBidsRequest", Fields: []ir.Field{
+					{Name: "tenderId", Type: i64},
+				}},
+				Output: &ir.Entity{Name: "ListBidsResponse", Fields: []ir.Field{{Name: "total", Type: ir.TypeRef{Kind: ir.KindInt}}}},
+			}, {
+				Name: "CanSeeBids",
+				Input: &ir.Entity{Name: "CanSeeBidsRequest", Fields: []ir.Field{
+					{Name: "tenderId", Type: i64},
+				}},
+				Output: &ir.Entity{Name: "CanSeeBidsResponse", Fields: []ir.Field{{Name: "allowed", Type: ir.TypeRef{Kind: ir.KindBool}}}},
+			}},
+		}},
+		Endpoints: []ir.Endpoint{{
+			Method: "GET", Path: "/tenders/{tenderId}/bids", Service: "Bids", RPC: "ListBids",
+			Auth: &ir.EndpointAuth{Type: "jwt", Check: "CanSeeBids"},
+		}},
+	}
+	if err := em.EmitServiceFromIR(schema); err != nil {
+		t.Fatal(err)
+	}
+	if err := em.EmitHTTPFromIR(schema, nil); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "internal", "transport", "http", "bids.go")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(data)
+	if !strings.Contains(src, "authReq.TenderID = i") || strings.Contains(src, "authReq.TenderID = chi.URLParam") {
+		t.Fatalf("auth.check request does not parse its int64 path parameter:\n%s", src)
+	}
+	requireImportsMatchReferences(t, path, nil, "validate")
+}
+
+// requireImportsMatchReferences fails when the Go file at path (or src, when
+// given) uses a package it does not import or imports one it does not use.
+// siblings are package-level variables of the other files of the package
+// (validate, wsUpgrader), not packages.
+func requireImportsMatchReferences(t *testing.T, path string, src []byte, siblings ...string) {
 	t.Helper()
-	file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+	var source any
+	if src != nil {
+		source = src
+	}
+	file, err := parser.ParseFile(token.NewFileSet(), path, source, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	used := packageReferences(file)
+	for _, name := range siblings {
+		delete(used, name)
+	}
 	imported := map[string]bool{}
 	for _, spec := range file.Imports {
 		name := importIdentifier(spec)
@@ -117,8 +212,7 @@ func requireImportsMatchReferences(t *testing.T, path string) {
 		}
 	}
 	for name := range used {
-		// validate is http_common.go's validator, not a package.
-		if !imported[name] && name != "validate" {
+		if !imported[name] {
 			t.Errorf("%s uses %s without importing it", filepath.Base(path), name)
 		}
 	}

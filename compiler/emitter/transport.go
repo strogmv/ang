@@ -16,7 +16,10 @@ type HttpEndpointView struct {
 	Broadcasts            []normalizer.Entity
 	RoomField             string
 	AuthCheckHasCompanyID bool
-	HasBodyField          bool
+	// AuthCheckInput is the request of the auth.check operation; its fields
+	// named after path parameters are parsed from the path.
+	AuthCheckInput normalizer.Entity
+	HasBodyField   bool
 	// File is the endpoint's file output (output: {kind: "file"}), nil for JSON.
 	File *normalizer.FileOutputSpec
 }
@@ -25,8 +28,7 @@ type HttpServiceGroup struct {
 	Name           string
 	Endpoints      []HttpEndpointView
 	HasViews       bool
-	HasQueryParse  bool // a plain query or path parameter parses with strconv
-	HasTimeParse   bool // ... or with time.Parse
+	Params         plainParamImports // what plain query and path parameters need
 	HasETag        bool
 	HasStreaming   bool
 	HasBroadcast   bool
@@ -82,6 +84,7 @@ type WsServiceGroup struct {
 	HasRooms     bool
 	HasAuthCheck bool
 	HasLive      bool
+	Params       plainParamImports // what the path parameter code needs
 }
 
 func buildRequireRoles(roles []string) string {

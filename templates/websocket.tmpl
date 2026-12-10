@@ -11,7 +11,11 @@ package http
 import (
 	{{- if .HasLive }}
 	"context"
+	{{- end }}
+	{{- if or .HasLive .Params.Strconv }}
 	"strconv"
+	{{- end }}
+	{{- if or .HasLive .Params.Time }}
 	"time"
 	{{- end }}
 	"encoding/json"
@@ -24,7 +28,7 @@ import (
 	{{- if or .HasBroadcast .HasLive }}
 	"{{GoModule}}/internal/domain"
 	{{- end }}
-	{{- if .HasAuthCheck }}
+	{{- if or .HasAuthCheck .Params.Parses }}
 	"{{GoModule}}/internal/pkg/errors"
 	{{- end }}
 	"{{GoModule}}/internal/port"
@@ -160,7 +164,7 @@ func handler{{ .RPC }}WS(svc port.{{ $.Name }}) http.HandlerFunc {
 		{{- range .Input.Fields }}
 		{{- $param := ParamForField $ep.Path .Name }}
 		{{- if ne $param "" }}
-		req.{{ .Name | ExportName }} = chi.URLParam(r, "{{ $param }}")
+{{ PlainParamCodeTo "req" . "path" $param }}
 		{{- end }}
 		{{- end }}
 		_ = req // silence unused warning if no params extracted
@@ -194,7 +198,7 @@ func handler{{ .RPC }}WS(svc port.{{ $.Name }}) http.HandlerFunc {
 		{{- range .AuthCheckInput.Fields }}
 		{{- $param := ParamForField $ep.Path .Name }}
 		{{- if ne $param "" }}
-		authReq.{{ .Name | ExportName }} = chi.URLParam(r, "{{ $param }}")
+{{ PlainParamCodeTo "authReq" . "path" $param }}
 		{{- end }}
 		{{- end }}
 		{{- if .AuthCheckCompanyField }}
