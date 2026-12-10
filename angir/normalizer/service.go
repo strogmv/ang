@@ -13,6 +13,7 @@ func (n *Normalizer) ExtractServices(val cue.Value, entities []Entity) ([]Servic
 	if !val.Exists() || val.IncompleteKind() == cue.BottomKind {
 		return nil, nil
 	}
+	n.domainEntities = entities
 	var services []Service
 
 	// Index repositories for impl_steps validation

@@ -198,3 +198,96 @@ SubmitQuote: {
 		t.Errorf("SubmitQuote input = %s", got)
 	}
 }
+
+func fieldByName(fields []normalizer.Field, name string) *normalizer.Field {
+	for i := range fields {
+		if fields[i].Name == name {
+			return &fields[i]
+		}
+	}
+	return nil
+}
+
+// A field written `domain.#X & {…}` — an object, a list item, a map value,
+// at any depth — and a cue/api definition written that way get the
+// definition's fields in front of the inline ones; the stubbed domain
+// package left only the inline fields (backlog 58, the field-level half of
+// item 48). A map value written `domain.#X` alone is a domain.X.
+func TestPipelineReadsFieldLevelDomainUnification(t *testing.T) {
+	entities, services, err := runPipelineFiles(t, map[string]string{
+		"cue.mod/module.cue": "module: \"example.com/app\"\nlanguage: version: \"v0.9.0\"\n",
+		"cue/domain/quote.cue": `package domain
+
+#QuoteView: {
+	@dto(only="true")
+	id:    string
+	total: float
+}
+`,
+		"cue/api/quotes.cue": `package api
+
+import "example.com/app/cue/domain"
+
+#Wrapped: domain.#QuoteView & {note: string}
+
+GetQuote: {
+	service: "quotes"
+	input: {id: string}
+	output: {
+		plain:  domain.#QuoteView
+		quote:  domain.#QuoteView & {extra: string}
+		quotes: [...domain.#QuoteView & {extra: string}]
+		nested: [...{q: domain.#QuoteView & {extra: string}}]
+		byId:   [string]: domain.#QuoteView & {extra: string}
+		views:  [string]: domain.#QuoteView
+		wrapped: [...{w: #Wrapped}]
+	}
+}
+`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := methodByName(services, "GetQuote")
+	if m == nil {
+		t.Fatal("no operation GetQuote")
+	}
+	out := m.Output.Fields
+	items := func(path ...string) string {
+		fields := out
+		var f *normalizer.Field
+		for _, name := range path {
+			if f = fieldByName(fields, name); f == nil {
+				t.Fatalf("no field %v in %s", path, fieldNames(normalizer.Entity{Fields: fields}))
+			}
+			fields = f.ItemFields
+		}
+		return f.ItemTypeName + "{" + fieldNames(normalizer.Entity{Fields: f.ItemFields}) + "}"
+	}
+	for _, c := range []struct {
+		path []string
+		want string
+	}{
+		{[]string{"quote"}, "GetQuoteResponseQuote{id:string,total:float64,extra:string}"},
+		{[]string{"quotes"}, "GetQuoteResponseQuotesItem{id:string,total:float64,extra:string}"},
+		{[]string{"nested", "q"}, "GetQuoteResponseNestedItemQ{id:string,total:float64,extra:string}"},
+		{[]string{"byId"}, "GetQuoteResponseByIdValue{id:string,total:float64,extra:string}"},
+	} {
+		if got := items(c.path...); got != c.want {
+			t.Errorf("%v = %s, want %s", c.path, got, c.want)
+		}
+	}
+	if f := fieldByName(out, "plain"); f == nil || f.Type != "domain.QuoteView" {
+		t.Errorf("plain = %+v, want domain.QuoteView", f)
+	}
+	if f := fieldByName(out, "views"); f == nil || normalizer.FieldShape(*f) != "map[string]domain.QuoteView" {
+		t.Errorf("views shape = %q, want map[string]domain.QuoteView", normalizer.FieldShape(*f))
+	}
+	for _, e := range entities {
+		if e.Name == "Wrapped" {
+			if got, want := fieldNames(e), "id:string,total:float64,note:string"; got != want {
+				t.Errorf("Wrapped = %s, want %s", got, want)
+			}
+		}
+	}
+}

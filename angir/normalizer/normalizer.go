@@ -59,6 +59,11 @@ type Normalizer struct {
 	// TableNames is target.table_names (see ProjectTableNames): how
 	// ExtractEntities names the tables of entities without @db_table.
 	TableNames string
+
+	// domainEntities are the entities of cue/domain, set by
+	// ExtractServices: the fields a `domain.#X & {…}` of cue/api starts
+	// with (see withDomainEntityFields).
+	domainEntities []Entity
 }
 
 type TypeConfig struct {

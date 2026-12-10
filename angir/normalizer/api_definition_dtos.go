@@ -65,6 +65,11 @@ func (n *Normalizer) ExtractAPIDefinitionDTOs(api cue.Value, services []Service,
 		if err != nil {
 			return nil, err
 		}
+		// #X: domain.#Y & {…} — the domain package is stubbed here as for
+		// an operation's whole output (backlog 58).
+		if ent, err = withDomainFields(ent, def, entities, "#"+name, "definition"); err != nil {
+			return nil, err
+		}
 		if err := rejectNullableFields(ent); err != nil {
 			return nil, err
 		}
