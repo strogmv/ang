@@ -66,6 +66,7 @@ func (e *Emitter) EmitHTTP(irEndpoints []ir.Endpoint, irServices []ir.Service, i
 		return normalizer.FieldQueryParam(f.Metadata)
 	}
 	funcMap["QueryParamCode"] = renderQueryParamCode
+	funcMap["PlainParamCode"] = renderPlainParamCode
 	funcMap["HeaderParam"] = func(f normalizer.Field) string {
 		return normalizer.FieldHeaderName(f.Metadata)
 	}
@@ -208,7 +209,7 @@ func (e *Emitter) EmitHTTP(irEndpoints []ir.Endpoint, irServices []ir.Service, i
 					if normalizedParam != normalizedField {
 						continue
 					}
-					if f.Type == "int" || f.Type == "float64" || f.Type == "bool" {
+					if plainParamNeedsStrconv(f.Type) {
 						return true
 					}
 				}
@@ -222,7 +223,7 @@ func (e *Emitter) EmitHTTP(irEndpoints []ir.Endpoint, irServices []ir.Service, i
 				if normalizer.FieldQueryParam(f.Metadata) != nil && !pathParamsByField(ep.Path, []normalizer.Field{f}) {
 					continue
 				}
-				if f.Type == "int" || f.Type == "float64" || f.Type == "bool" {
+				if plainParamNeedsStrconv(f.Type) {
 					groups[ep.ServiceName].HasQueryParse = true
 					break
 				}
