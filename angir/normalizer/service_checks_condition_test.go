@@ -1,6 +1,7 @@
 package normalizer
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -81,6 +82,36 @@ func TestOneExpressionRuleForConditionsValuesAndArguments(t *testing.T) {
 			if msg := check(expr); msg == "" {
 				t.Errorf("%s %s must be refused", what, expr)
 			}
+		}
+	}
+}
+
+// "{{" is not template syntax in a flow expression (backlog 88): every
+// expression is Go, where "{{" opens a composite literal with an elided type
+// or sits in a string literal. The checks skipped every value containing it,
+// so a repository call inside []T{{…}} passed; bare template text now fails
+// to parse, with a hint where template text belongs.
+func TestExpressionsWithDoubleBracesAreChecked(t *testing.T) {
+	checks := map[string]func(string) string{
+		"condition":            validateSafeConditionExpr,
+		"mapping.Assign value": func(v string) string { return validateValueExpr(v) + validateMappingAssignSafeValue(v) },
+		"argument":             validateSafeCallArgExpr,
+	}
+	for name, check := range checks {
+		for _, ok := range []string{
+			`len([]port.Line{{ID: req.ID}}) > 0`,
+			`map[string]port.Line{"a": {Name: strings.TrimSpace(req.Name)}} != nil`,
+			`"Hello {{.Name}}" != req.Greeting`,
+		} {
+			if msg := check(ok); msg != "" {
+				t.Errorf("%s %s: refused: %s", name, ok, msg)
+			}
+		}
+		if msg := check(`len([]port.Line{{ID: s.TenderRepo.Delete(ctx, req.ID)}}) > 0`); !strings.Contains(msg, "Unsafe") {
+			t.Errorf("%s: a repository call inside []T{{…}} is accepted: %q", name, msg)
+		}
+		if msg := check(`{{.Ready}}`); !strings.Contains(msg, "template text belongs inside a string literal") {
+			t.Errorf("%s: template text is not refused with the hint: %q", name, msg)
 		}
 	}
 }

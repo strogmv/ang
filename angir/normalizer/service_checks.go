@@ -197,13 +197,18 @@ const safeExprHint = "Calls of helpers, builtins, packages and methods are fine;
 
 // validateSafeExpr applies flowexpr.Safe to value, which what names in the
 // message ("condition expression", "mapping.Assign value", …).
+//
+// A value containing "{{" is checked like any other (backlog 88): a flow
+// expression is Go, where "{{" opens a composite literal with an elided type
+// ([]T{{ID: x}}) or sits in a string literal; text/template syntax anywhere
+// else does not parse.
 func validateSafeExpr(what, value string) string {
-	if value == "" || strings.Contains(value, "{{") {
+	if value == "" {
 		return ""
 	}
 	safe, err := flowexpr.SafeSource(value)
 	if err != nil {
-		return fmt.Sprintf("Invalid %s %q: %v", what, value, err)
+		return invalidExprMessage("Invalid "+what, value, err)
 	}
 	if safe {
 		return ""
@@ -219,13 +224,23 @@ func validateSafeConditionExpr(value string) string {
 }
 
 func validateValueExpr(value string) string {
-	if value == "" || strings.Contains(value, "{{") {
+	if value == "" {
 		return ""
 	}
 	if _, err := parser.ParseExpr(value); err != nil {
-		return fmt.Sprintf("Invalid Go expression %q: %v", value, err)
+		return invalidExprMessage("Invalid Go expression", value, err)
 	}
 	return ""
+}
+
+// invalidExprMessage reports a value that does not parse as Go; one holding
+// "{{" is most likely text/template syntax written as an expression.
+func invalidExprMessage(title, value string, err error) string {
+	msg := fmt.Sprintf("%s %q: %v", title, value, err)
+	if strings.Contains(value, "{{") {
+		msg += " (a flow expression is Go: {{ }} template text belongs inside a string literal, e.g. the template of template.Render)"
+	}
+	return msg
 }
 
 // validateMappingAssignSafeValue: a value that does not parse is reported by
