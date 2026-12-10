@@ -484,6 +484,7 @@ func runNormalizePhase(basePath string, parsed ParsePhaseOutput, opts PipelineOp
 	if err := validateGoRepoReferences(services, entities, helpers); err != nil {
 		return out, WrapContractError(StageCUE, ErrCodeRepoRefUnknown, "validate repositories reached from Go", err)
 	}
+	emitServiceReferenceDiagnostics(services, opts)
 	if err := validateRepoFinders(repos, entities); err != nil {
 		return out, WrapContractError(StageCUE, ErrCodeRepoFinderInvalid, "check repository finders against their SQL", err)
 	}
