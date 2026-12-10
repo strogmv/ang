@@ -237,6 +237,10 @@ func (a *authStub) ExchangeSupportCode(_ context.Context, req port.ExchangeSuppo
 	return port.ExchangeSupportCodeResponse{AccessToken: access, RefreshToken: refresh}, nil
 }
 
+func (a *authStub) LogoutAllSessions(context.Context, port.LogoutAllSessionsRequest) (port.LogoutAllSessionsResponse, error) {
+	return port.LogoutAllSessionsResponse{Ok: true}, nil
+}
+
 func (a *authStub) WhoAmI(_ context.Context, req port.WhoAmIRequest) (port.WhoAmIResponse, error) {
 	return port.WhoAmIResponse{UserID: req.UserID}, nil
 }
@@ -395,6 +399,8 @@ const sessionCredentialsTest = `package http
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -481,6 +487,33 @@ func TestSessionSocketsRefuseJWTs(t *testing.T) {
 	// The revoked cookie itself.
 	if conn, status := f.dial("/ws/rooms/r1", cookieHeader(sid)); conn != nil || status != http.StatusUnauthorized {
 		t.Fatalf("revoked cookie on a checked room: status %d, want 401", status)
+	}
+}
+
+// A bearer header is no credential beside opaque sessions, so it no longer
+// exempts a cookie-carrying write from the Origin check: a page elsewhere
+// (allowed by a loose CORS rule to set headers) gains nothing by adding one.
+func TestSessionBearerDoesNotExemptTheCookieFromTheOriginCheck(t *testing.T) {
+	f := newCredFixture(t)
+	sid, _ := f.login("u1")
+	h := SameOriginMiddleware(f.router)
+	write := func(header http.Header) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/auth/logout-all", strings.NewReader("{}"))
+		for k, vs := range header {
+			req.Header[k] = vs
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	forged := cookieHeader(sid)
+	forged.Set("Origin", "https://evil.example")
+	forged.Set("Authorization", "Bearer anything")
+	if rec := write(forged); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "CROSS_ORIGIN_REFUSED") {
+		t.Fatalf("a cross-site cookie write with a bearer header: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := write(cookieHeader(sid)); rec.Code == http.StatusForbidden {
+		t.Fatalf("a cookie write without Origin (non-browser client): %d %s", rec.Code, rec.Body.String())
 	}
 }
 

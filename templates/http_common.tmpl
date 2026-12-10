@@ -2910,7 +2910,10 @@ func SameOriginMiddleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if strings.TrimSpace(r.Header.Get("Authorization")) != "" {
+		// A bearer request carries its own credential, not the browser's. With
+		// opaque sessions a bearer header admits nothing (the request rides
+		// the cookie like any other), so it exempts nothing either.
+		if !opaqueSessionEnabled() && strings.TrimSpace(r.Header.Get("Authorization")) != "" {
 			next.ServeHTTP(w, r)
 			return
 		}

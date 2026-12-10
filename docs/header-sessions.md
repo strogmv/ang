@@ -17,7 +17,9 @@ next request. Nothing else stands in for it:
   `?token=`. `auth.jwt.bearer_fallback: true` is refused next to
   `opaque_session_cookie` (a JWT would outlive its session by its own
   lifetime). A client that is not a browser keeps the `sid` value from
-  `Set-Cookie` and sends it back as `Cookie: sid=…`.
+  `Set-Cookie` and sends it back as `Cookie: sid=…`. Nor does an
+  `Authorization` header exempt a cookie-carrying write from the Origin check
+  (`SameOriginMiddleware`).
 - A WebSocket takes the same session: the cookie on the handshake, a header
   session's `X-Auth-Session` (a client that can set headers), or a ticket
   (below). No `?token=`, no `Authorization` on a checked room, and no JWT in
