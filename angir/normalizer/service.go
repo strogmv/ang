@@ -194,6 +194,7 @@ func (n *Normalizer) ExtractServices(val cue.Value, entities []Entity) ([]Servic
 			if ent, err = withDomainFields(ent, inVal, entities, opName, "input"); err != nil {
 				return nil, err
 			}
+			n.warnEmptyOperationIO(opName, "input", inVal, ent)
 			method.Input = ent
 		}
 
@@ -218,6 +219,7 @@ func (n *Normalizer) ExtractServices(val cue.Value, entities []Entity) ([]Servic
 				if ent, err = withDomainFields(ent, outVal, entities, opName, "output"); err != nil {
 					return nil, err
 				}
+				n.warnEmptyOperationIO(opName, "output", outVal, ent)
 				method.Output = ent
 			}
 		}
