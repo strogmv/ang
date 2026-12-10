@@ -40,7 +40,7 @@ func TestReadPostEndpointsGetQueryHooks(t *testing.T) {
 	if err := em.EmitFrontendSDK(nil, services, endpoints, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := em.EmitOpenAPI(endpoints, services, nil, nil); err != nil {
+	if err := em.EmitOpenAPI(endpoints, services, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	read := func(rel ...string) string {

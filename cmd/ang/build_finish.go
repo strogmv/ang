@@ -119,6 +119,7 @@ func (r *buildRun) finishStaged() bool {
 			normalized.Endpoints,
 			normalized.Services,
 			normalized.Errors,
+			normalized.Entities,
 			&normalized.Project,
 			openapiPath,
 		); oErr != nil {

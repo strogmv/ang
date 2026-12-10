@@ -18,7 +18,7 @@ func TestEmitOpenAPICombinesMethodsForSamePath(t *testing.T) {
 		{Method: "GET", Path: "/api/items/{id}", RPC: "GetItem"},
 		{Method: "DELETE", Path: "/api/items/{id}", RPC: "DeleteItem"},
 	}
-	if err := emitter.EmitOpenAPIFromNormalizerTypes(endpoints, nil, nil, nil, out); err != nil {
+	if err := emitter.EmitOpenAPIFromNormalizerTypes(endpoints, nil, nil, nil, nil, out); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(out)

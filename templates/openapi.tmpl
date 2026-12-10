@@ -4,102 +4,47 @@ info:
   version: {{ YAMLQuote .Version }}
   x-ang-version: {{ .ANGVersion }}
   x-ang-compiler-hash: {{ .CompilerHash }}
+  x-ang-openapi-format: {{ .Format }}
 paths:
 {{- range .Paths }}
   {{ .Path }}:
   {{- range .Endpoints }}
-  {{- $m := .Endpoint.Method | Lower }}
-    {{ $m }}:
+    {{ .Method }}:
       summary: {{ .Endpoint.RPC }}
       {{- if .Endpoint.Description }}
       description: {{ YAMLQuote .Endpoint.Description }}
       {{- end }}
       operationId: {{ .Endpoint.RPC }}
-      {{- if eq $m "get" }}
-      {{- if or .Endpoint.Pagination (gt (len .Input.Fields) 0) }}
-      {{- $ep := .Endpoint }}
+      {{- if .Parameters }}
       parameters:
-        {{- range .Input.Fields }}
-        {{- if or (QueryParam .) (HeaderParam .) }}
-        {{- range OpenAPIQueryParam . }}
-        {{ . }}
-        {{- end }}
-        {{- else if and $ep.Pagination (or (eq .Name "limit") (eq .Name "offset") (eq .Name "cursor")) }}
-        {{- else }}
-        - in: query
-          name: {{ .Name | ToLower }}
-          {{- if IsRequiredField . }}
-          required: true
-          {{- end }}
-          schema:
-            type: {{ OpenAPIType .Type }}
-            {{- if OpenAPIFieldFormat . }}
-            format: {{ OpenAPIFieldFormat . }}
-            {{- else if OpenAPIFormat .Type }}
-            format: {{ OpenAPIFormat .Type }}
-            {{- end }}
-            {{- if Nullable . }}
-            nullable: true
-            {{- end }}
-            {{- range OpenAPIRules . }}
-            {{ . }}
-            {{- end }}
-        {{- end }}
-        {{- end }}
-        {{- if .Endpoint.Pagination }}
-        {{- if eq .Endpoint.Pagination.Type "offset" }}
-        - in: query
-          name: limit
-          schema:
-            type: integer
-            {{- if gt .Endpoint.Pagination.MaxLimit 0 }}
-            maximum: {{ .Endpoint.Pagination.MaxLimit }}
-            {{- end }}
-            {{- if gt .Endpoint.Pagination.DefaultLimit 0 }}
-            default: {{ .Endpoint.Pagination.DefaultLimit }}
-            {{- end }}
-        - in: query
-          name: offset
-          schema:
-            type: integer
-        {{- else if eq .Endpoint.Pagination.Type "cursor" }}
-        - in: query
-          name: cursor
-          schema:
-            type: string
-        - in: query
-          name: limit
-          schema:
-            type: integer
-            {{- if gt .Endpoint.Pagination.MaxLimit 0 }}
-            maximum: {{ .Endpoint.Pagination.MaxLimit }}
-            {{- end }}
-            {{- if gt .Endpoint.Pagination.DefaultLimit 0 }}
-            default: {{ .Endpoint.Pagination.DefaultLimit }}
-            {{- end }}
-        {{- end }}
-        {{- end }}
-      {{- end }}
-      {{- end }}
-      {{- $m := .Endpoint.Method | Lower }}
-      {{- if and (ne $m "get") (ne $m "ws") }}
-      {{- $qp := QueryParamFields .Input }}
-      {{- if $qp }}
-      parameters:
-        {{- range $qp }}
-        {{- range OpenAPIQueryParam . }}
+        {{- range .Parameters }}
+        {{- range . }}
         {{ . }}
         {{- end }}
         {{- end }}
       {{- end }}
-      {{- if .Input.Name }}
+      {{- if .Body }}
       requestBody:
+        {{- if .Body.Required }}
         required: true
+        {{- end }}
+        {{- if .Body.Field }}
+        x-ang-field: {{ .Body.Field }}
+        {{- end }}
         content:
           application/json:
-            schema:
-              $ref: '#/components/schemas/{{ .Input.Name }}'
+            {{- range .Body.Lines }}
+            {{ . }}
+            {{- end }}
       {{- end }}
+      {{- if .WebSocket }}
+      x-ang-websocket: true
+      {{- end }}
+      {{- if .Inject }}
+      x-ang-inject:
+        {{- range .Inject }}
+        - {{ . }}
+        {{- end }}
       {{- end }}
       {{- if .Endpoint.CacheTTL }}
       x-cache-ttl: {{ .Endpoint.CacheTTL }}
@@ -125,6 +70,10 @@ paths:
         {{- end }}
       {{- end }}
       responses:
+        {{- if .WebSocket }}
+        '101':
+          description: Switching Protocols
+        {{- else }}
         '200':
           description: OK
         {{- if .File }}
@@ -133,11 +82,12 @@ paths:
               schema:
                 type: string
                 format: binary
-        {{- else if and .Endpoint.RPC (ne $m "ws") }}
+        {{- else if .Output.Name }}
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/{{ .Output.Name }}'
+        {{- end }}
         {{- end }}
         '401':
           description: Unauthorized
@@ -183,47 +133,9 @@ components:
           type: object
 {{- range .Schemas }}
     {{ .Name }}:
-      type: object
-      properties:
-      {{- range .Fields }}
-        {{ .Name | ToLower }}:
-          {{- if OpenAPIStructured . }}
-          {{- range OpenAPIFieldSchema . }}
-          {{ . }}
-          {{- end }}
-          {{- else }}
-          type: {{ OpenAPIType .Type }}
-          {{- if OpenAPIFormat .Type }}
-          format: {{ OpenAPIFormat .Type }}
-          {{- end }}
-          {{- if Nullable . }}
-          nullable: true
-          {{- end }}
-          {{- if IsArray .Type }}
-          items:
-            type: {{ OpenAPIType (OpenAPIItemsType .Type) }}
-            {{- if OpenAPIFormat (OpenAPIItemsType .Type) }}
-            format: {{ OpenAPIFormat (OpenAPIItemsType .Type) }}
-            {{- end }}
-          {{- end }}
-          {{- end }}
-          {{- if and .Constraints .Constraints.Enum }}
-          enum:
-            {{- range .Constraints.Enum }}
-            - {{ . }}
-            {{- end }}
-          {{- end }}
-          {{- range OpenAPIRules . }}
-          {{ . }}
-          {{- end }}
-      {{- end }}
-      {{- $req := OpenAPIRequiredFields . }}
-      {{- if gt (len $req) 0 }}
-      required:
-      {{- range $req }}
-        - {{ . }}
-      {{- end }}
-      {{- end }}
+    {{- range .Lines }}
+      {{ . }}
+    {{- end }}
 {{- end }}
   securitySchemes:
     bearerAuth:

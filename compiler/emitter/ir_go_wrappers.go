@@ -129,6 +129,7 @@ func (e *Emitter) EmitOpenAPIFromIR(schema *ir.Schema, project *normalizer.Proje
 		schema.Endpoints,
 		schema.Services,
 		schema.Errors,
+		schema.Entities,
 		project,
 	)
 }

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/strogmv/ang/compiler"
+	"github.com/strogmv/ang/compiler/emitter"
 )
 
 // buildGateRefusal is a build that generated fine but must not be applied:
@@ -45,16 +46,25 @@ func checkContractGate(contractPath string, previous, current []byte, release re
 	if recoveredBaseline {
 		logf("openapi: previous generated contract is invalid; replacing it with the valid regenerated contract")
 	}
+	if diff.Transition {
+		logf("openapi: the previous contract predates OpenAPI format %d (JSON names, entity $refs, path parameters); compared as format 1 described the API, the next build compares format %d in full", emitter.OpenAPIFormat, emitter.OpenAPIFormat)
+	}
 	breaking := diff.Breaking
 	if len(breaking) > 0 {
 		if released, present, ok := release.file(filepath.Dir(contractPath), filepath.Base(contractPath)); ok {
-			if present {
+			switch {
+			case !present:
+				breaking = nil
+			case !sameOpenAPIFormatSide(released, previous):
+				// One comparison would read format 1, the other format 2:
+				// what one sees the other may not, so a change could pass
+				// as unreleased. Gate against the previous generation.
+				logf("openapi: %s and the previous generation differ in OpenAPI format; every change since the previous generation is gated", release.ref)
+			default:
 				sinceRelease, _, relErr := diffOpenAPIContractsWithRecovery(released, current)
 				if relErr == nil {
 					breaking = contractChangesSinceRelease(diff.Breaking, sinceRelease.Breaking)
 				}
-			} else {
-				breaking = nil
 			}
 			if unreleased := len(diff.Breaking) - len(breaking); unreleased > 0 {
 				logf("openapi: %d change(s) touch only what %s does not have (unreleased), not gated", unreleased, release.ref)
@@ -70,6 +80,17 @@ func checkContractGate(contractPath string, previous, current []byte, release re
 		return &buildGateRefusal{code: compiler.ErrCodeContractBreaking, op: "OpenAPI breaking change gate", err: contractGateError(contractPath, messages)}
 	}
 	return nil
+}
+
+// sameOpenAPIFormatSide reports whether two contracts are compared with the
+// current one the same way: both before OpenAPI format 2 or both from it on
+// (an empty document goes with anything).
+func sameOpenAPIFormatSide(a, b []byte) bool {
+	fa, fb := openAPIDocumentFormat(a), openAPIDocumentFormat(b)
+	if fa == 0 || fb == 0 {
+		return true
+	}
+	return (fa < emitter.OpenAPIFormat) == (fb < emitter.OpenAPIFormat)
 }
 
 // checkRepositoryGate compares the repository interfaces of the previous

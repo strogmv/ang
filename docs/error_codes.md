@@ -62,6 +62,6 @@ evaluate; the message names `file:line:col`. A folder is loaded strictly: no fil
 - `EMITTER_OPTIONS_ERROR`
 - `EMITTER_STEP_ERROR`
 - `ANG_LOCK_MISMATCH` — the running binary is not the ang revision pinned in the project's `ang.lock`; generation stops before anything is written unless `--allow-lock-mismatch` is passed
-- `CONTRACT_BREAKING_CHANGE` — the generated OpenAPI contract breaks a client of the previous generation (removed operation, schema or field, changed type, a new or newly required request field, a response field no longer required) in something the release baseline (`--release-ref`, default HEAD) has; nothing is written; rerun with `--accept-contract` after reviewing the list (`--dry-run` and `--check` report it too); docs/commands.md `ang build`
+- `CONTRACT_BREAKING_CHANGE` — the generated OpenAPI contract breaks a client of the previous generation (removed operation, schema, field or parameter, changed field or parameter type, a new or newly required request field or parameter, a response field no longer required; a format-1 contract is compared as format 1 described the API, so the upgrade to format 2 alone passes) in something the release baseline (`--release-ref`, default HEAD) has; nothing is written; rerun with `--accept-contract` after reviewing the list (`--dry-run` and `--check` report it too); docs/commands.md `ang build`
 - `EMITTER_MCP_GENERATION_ERROR`
 - `EMITTER_CAPABILITY_RESOLVE_ERROR`

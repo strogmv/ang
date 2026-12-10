@@ -51,6 +51,7 @@ func runOpenAPI(args []string) {
 		semantic.Endpoints,
 		semantic.Services,
 		semantic.Errors,
+		semantic.Entities,
 		project,
 		outPath,
 	); err != nil {
