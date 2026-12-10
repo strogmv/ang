@@ -2,16 +2,16 @@ package normalizer
 
 import (
 	"fmt"
-	"go/ast"
-	"go/parser"
 	"go/token"
 	"sort"
 	"strings"
 	"unicode"
+
+	"github.com/strogmv/ang/angir/flowexpr"
 )
 
 func validateFlowVariableScope(steps []FlowStep, emit func(stepNum int, step FlowStep, code, message, hint string)) {
-	baseScope := cloneFlowScope(flowKnownRoots)
+	baseScope := map[string]struct{}{}
 	isSchemaScaffoldFile := func(file string) bool {
 		f := strings.TrimSpace(strings.ReplaceAll(file, "\\", "/"))
 		if f == "" {
@@ -30,8 +30,8 @@ func validateFlowVariableScope(steps []FlowStep, emit func(stepNum int, step Flo
 			}
 
 			for _, expr := range flowStepReferenceExprs(step) {
-				for _, root := range flowExprRoots(expr.Expr) {
-					if isKnownFlowRoot(root) {
+				for _, root := range flowexpr.Roots(expr.Expr) {
+					if flowexpr.KnownRoot(root) {
 						continue
 					}
 					if _, ok := scope[root]; ok {
@@ -518,132 +518,12 @@ func flowStepDeclaredVars(step FlowStep) []string {
 	return out
 }
 
-func buildFlowKnownRoots() map[string]struct{} {
-	base := []string{
-		"req", "resp", "ctx", "s", "tx", "err",
-		"domain", "port", "errors", "http",
-		"time", "uuid", "fmt", "strings", "strconv", "math",
-		"json", "rand", "crypto", "hex", "base64",
-		"sql", "os", "url", "regexp", "sort", "slices", "maps", "bytes", "io", "filepath",
-		"true", "false", "nil",
-		"len", "cap", "append", "copy", "delete", "new", "make", "clear",
-		"complex", "real", "imag", "close", "panic", "recover", "min", "max",
-		"string", "bool", "int", "int8", "int16", "int32", "int64",
-		"uint", "uint8", "uint16", "uint32", "uint64",
-		"float32", "float64", "byte", "rune", "error", "any",
-	}
-	out := make(map[string]struct{}, len(base))
-	for _, v := range base {
-		out[v] = struct{}{}
-	}
-	return out
-}
-
-var flowKnownRoots = buildFlowKnownRoots()
-
 func cloneFlowScope(src map[string]struct{}) map[string]struct{} {
 	dst := make(map[string]struct{}, len(src))
 	for k := range src {
 		dst[k] = struct{}{}
 	}
 	return dst
-}
-
-func flowExprRoots(expr string) []string {
-	parsed, err := parser.ParseExpr(strings.TrimSpace(expr))
-	if err != nil {
-		return nil
-	}
-
-	roots := make(map[string]struct{})
-	var stack []ast.Node
-	funcLitDepth := 0
-	ast.Inspect(parsed, func(n ast.Node) bool {
-		if n == nil {
-			if len(stack) > 0 {
-				if _, isFuncLit := stack[len(stack)-1].(*ast.FuncLit); isFuncLit {
-					funcLitDepth--
-				}
-				stack = stack[:len(stack)-1]
-			}
-			return true
-		}
-		if _, isFuncLit := n.(*ast.FuncLit); isFuncLit {
-			funcLitDepth++
-		}
-		var parent ast.Node
-		if len(stack) > 0 {
-			parent = stack[len(stack)-1]
-		}
-		stack = append(stack, n)
-
-		// Variables inside inline func() literals are locally scoped — skip them.
-		if funcLitDepth > 0 {
-			return true
-		}
-
-		id, ok := n.(*ast.Ident)
-		if !ok {
-			return true
-		}
-		name := strings.TrimSpace(id.Name)
-		if name == "" || name == "_" {
-			return true
-		}
-		if parent != nil {
-			switch p := parent.(type) {
-			case *ast.CallExpr:
-				// helper(…), len(…): a function, not a flow variable; an
-				// undefined one fails go build with its name.
-				if p.Fun == id {
-					return true
-				}
-			case *ast.SelectorExpr:
-				if p.Sel == id {
-					return true
-				}
-				// pkg.Func(…) of a package the generated file imports
-				// (utf8.RuneCountInString): the root of a call of an exported
-				// name; a use of the same name as a value still counts.
-				if p.X == id && len(stack) >= 3 && ast.IsExported(p.Sel.Name) {
-					if call, isCall := stack[len(stack)-3].(*ast.CallExpr); isCall && call.Fun == p {
-						return true
-					}
-				}
-			case *ast.KeyValueExpr:
-				if p.Key == id {
-					return true
-				}
-			case *ast.Field:
-				if p.Names != nil {
-					return true
-				}
-			case *ast.ImportSpec:
-				return true
-			}
-		}
-		roots[name] = struct{}{}
-		return true
-	})
-
-	out := make([]string, 0, len(roots))
-	for name := range roots {
-		out = append(out, name)
-	}
-	sort.Strings(out)
-	return out
-}
-
-func isKnownFlowRoot(name string) bool {
-	if name == "" {
-		return true
-	}
-	r, _ := utf8FirstRune(name)
-	if unicode.IsUpper(r) {
-		return true
-	}
-	_, ok := flowKnownRoots[name]
-	return ok
 }
 
 func isSimpleIdent(s string) bool {
@@ -677,13 +557,6 @@ func isDeclareArg(v any) bool {
 	default:
 		return false
 	}
-}
-
-func utf8FirstRune(s string) (rune, int) {
-	for _, r := range s {
-		return r, len(string(r))
-	}
-	return rune(0), 0
 }
 
 func toStringValue(v any) string {

@@ -2,7 +2,6 @@ package flowsem
 
 import (
 	"fmt"
-	"go/ast"
 	"go/parser"
 	"go/token"
 	"math"
@@ -89,7 +88,7 @@ type validateState struct {
 func newValidateState() *validateState {
 	return &validateState{
 		tags: map[sharedeffects.SafetyTag]bool{},
-		vars: cloneValidateVars(validateKnownRoots),
+		vars: map[string]struct{}{},
 	}
 }
 
@@ -229,8 +228,8 @@ func ValidateWithOptions(steps []Step, opts ValidateOptions) []Issue {
 			}
 
 			for _, ref := range stepReferenceExprs(step, logos, hasLogos) {
-				for _, root := range exprRoots(ref.Expr) {
-					if isKnownRoot(root) {
+				for _, root := range flowexpr.Roots(ref.Expr) {
+					if flowexpr.KnownRoot(root) {
 						continue
 					}
 					if current.HasVar(root) {
@@ -564,111 +563,6 @@ func cloneValidateVars(src map[string]struct{}) map[string]struct{} {
 	return dst
 }
 
-func buildValidateKnownRoots() map[string]struct{} {
-	base := []string{
-		"req", "resp", "ctx", "s", "tx", "err",
-		"domain", "port", "errors", "http",
-		"time", "uuid", "fmt", "strings", "strconv", "math",
-		"json", "rand", "crypto", "hex", "base64",
-		"sql", "os", "url", "regexp", "sort", "slices", "maps", "bytes", "io", "filepath",
-		"true", "false", "nil",
-		"len", "cap", "append", "copy", "delete", "new", "make", "clear",
-		"complex", "real", "imag", "close", "panic", "recover", "min", "max",
-		"string", "bool", "int", "int8", "int16", "int32", "int64",
-		"uint", "uint8", "uint16", "uint32", "uint64",
-		"float32", "float64", "byte", "rune", "error", "any",
-	}
-	out := make(map[string]struct{}, len(base))
-	for _, v := range base {
-		out[v] = struct{}{}
-	}
-	return out
-}
-
-var validateKnownRoots = buildValidateKnownRoots()
-
-func exprRoots(expr string) []string {
-	parsed, err := parser.ParseExpr(strings.TrimSpace(expr))
-	if err != nil {
-		return nil
-	}
-	roots := make(map[string]struct{})
-	var stack []ast.Node
-	ast.Inspect(parsed, func(n ast.Node) bool {
-		if n == nil {
-			if len(stack) > 0 {
-				stack = stack[:len(stack)-1]
-			}
-			return true
-		}
-		var parent ast.Node
-		if len(stack) > 0 {
-			parent = stack[len(stack)-1]
-		}
-		stack = append(stack, n)
-		id, ok := n.(*ast.Ident)
-		if !ok {
-			return true
-		}
-		name := strings.TrimSpace(id.Name)
-		if name == "" || name == "_" {
-			return true
-		}
-		if parent != nil {
-			switch p := parent.(type) {
-			case *ast.CallExpr:
-				// helper(…), len(…): a function, not a flow variable; an
-				// undefined one fails go build with its name.
-				if p.Fun == id {
-					return true
-				}
-			case *ast.SelectorExpr:
-				if p.Sel == id {
-					return true
-				}
-				// pkg.Func(…) of a package the generated file imports
-				// (utf8.RuneCountInString): the root of a call of an exported
-				// name that nothing else in the expression uses as a value.
-				if p.X == id && len(stack) >= 3 && ast.IsExported(p.Sel.Name) {
-					if call, isCall := stack[len(stack)-3].(*ast.CallExpr); isCall && call.Fun == p {
-						return true
-					}
-				}
-			case *ast.KeyValueExpr:
-				if p.Key == id {
-					return true
-				}
-			case *ast.Field:
-				if p.Names != nil {
-					return true
-				}
-			case *ast.ImportSpec:
-				return true
-			}
-		}
-		roots[name] = struct{}{}
-		return true
-	})
-	out := make([]string, 0, len(roots))
-	for name := range roots {
-		out = append(out, name)
-	}
-	sort.Strings(out)
-	return out
-}
-
-func isKnownRoot(name string) bool {
-	if name == "" {
-		return true
-	}
-	r, _ := utf8FirstRune(name)
-	if unicode.IsUpper(r) {
-		return true
-	}
-	_, ok := validateKnownRoots[name]
-	return ok
-}
-
 func isSimpleIdent(s string) bool {
 	if s == "" || strings.Contains(s, ".") {
 		return false
@@ -700,13 +594,6 @@ func isDeclareArg(v any) bool {
 	default:
 		return false
 	}
-}
-
-func utf8FirstRune(s string) (rune, int) {
-	for _, r := range s {
-		return r, len(string(r))
-	}
-	return rune(0), 0
 }
 
 func toStringValue(v any) string {

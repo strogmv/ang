@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	sharedeffects "github.com/strogmv/ang/angir/effects"
+	"github.com/strogmv/ang/angir/flowexpr"
 )
 
 type ValidationError struct {
@@ -21,14 +22,10 @@ type EffectSet struct {
 }
 
 func NewEffectSet() *EffectSet {
-	scope := make(map[string]string, len(flowKnownRoots))
-	for name := range flowKnownRoots {
-		scope[name] = "builtin"
-	}
 	return &EffectSet{
 		Kinds: make(map[sharedeffects.EffectKind]bool),
 		Tags:  make(map[sharedeffects.SafetyTag]bool),
-		Scope: scope,
+		Scope: map[string]string{},
 	}
 }
 
@@ -101,8 +98,8 @@ func ValidateStep(step FlowStep, current *EffectSet) []ValidationError {
 
 	var errs []ValidationError
 	for _, expr := range flowStepReferenceExprs(step) {
-		for _, root := range flowExprRoots(expr.Expr) {
-			if isKnownFlowRoot(root) {
+		for _, root := range flowexpr.Roots(expr.Expr) {
+			if flowexpr.KnownRoot(root) {
 				continue
 			}
 			if current.HasVar(root) {

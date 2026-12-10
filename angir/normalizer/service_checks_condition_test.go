@@ -1,7 +1,6 @@
 package normalizer
 
 import (
-	"strings"
 	"testing"
 )
 
@@ -35,19 +34,6 @@ func TestConditionsMayCallFunctionsWithoutEffects(t *testing.T) {
 	for _, condition := range refused {
 		if msg := validateSafeConditionExpr(condition); msg == "" {
 			t.Errorf("%s must be refused", condition)
-		}
-	}
-}
-
-func TestFlowExprRootsSkipsFunctionsAndPackageCalls(t *testing.T) {
-	cases := map[string][]string{
-		`isValidIBAN(req.Iban)`: {"req"},
-		`utf8.RuneCountInString(strings.TrimSpace(req.Name)) <= limit`: {"limit", "req"},
-		`quote.Total > 0 && quote.Valid()`:                             {"quote"},
-	}
-	for expr, want := range cases {
-		if got := flowExprRoots(expr); strings.Join(got, ",") != strings.Join(want, ",") {
-			t.Errorf("%s: roots %v, want %v", expr, got, want)
 		}
 	}
 }
