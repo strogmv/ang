@@ -41,6 +41,8 @@ type FootContact struct {
 	// body goes at least this fast (m/s): a turn on the spot or a stand lets the clip's own steps be.
 	PinMaxM       float64 `json:"pin_max_m"`
 	PinSpeedMinMS float64 `json:"pin_speed_min_ms"`
+	// PinFrom: the contact weight (0..1) from which a foot is held; the hold grows from there to full at 1 (it was a literal of the client, finding 9 of the test pass).
+	PinFrom float64 `json:"pin_from"`
 }
 
 func readFootContact(world cue.Value) (*FootContact, error) {
@@ -87,6 +89,8 @@ func checkFootContact(c FootContact) error {
 		return fmt.Errorf("pin_max_m %v: 0..0.15 m (0: no pin; more drags the leg, not a planted foot)", c.PinMaxM)
 	case !finite(c.PinSpeedMinMS) || c.PinSpeedMinMS < 0 || c.PinSpeedMinMS > 2:
 		return fmt.Errorf("pin_speed_min_ms %v: 0..2 m/s of the body's own pace", c.PinSpeedMinMS)
+	case !finite(c.PinFrom) || c.PinFrom <= 0 || c.PinFrom >= 1:
+		return fmt.Errorf("pin_from %v: above 0 and below 1 (a share of the contact weight; at 1 the hold would never grow)", c.PinFrom)
 	}
 	return nil
 }
@@ -95,5 +99,5 @@ func checkFootContact(c FootContact) error {
 func clientFootContact(c *FootContact) map[string]any {
 	return map[string]any{"hero": c.Hero, "blend_s": c.BlendS, "max_lift_m": c.MaxLiftM, "max_drop_m": c.MaxDropM,
 		"max_pelvis_m": c.MaxPelvisM, "reach": c.Reach, "max_tilt_deg": c.MaxTiltDeg, "flat_band_m": c.FlatBandM,
-		"tilt_from_m": c.TiltFromM, "pin_max_m": c.PinMaxM, "pin_speed_min_ms": c.PinSpeedMinMS}
+		"tilt_from_m": c.TiltFromM, "pin_max_m": c.PinMaxM, "pin_speed_min_ms": c.PinSpeedMinMS, "pin_from": c.PinFrom}
 }

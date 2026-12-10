@@ -14,7 +14,9 @@ func peopleSkeletonFixture() PeopleSkeleton {
 	return PeopleSkeleton{
 		Root: "Root", Bones: peopleBones(), Twist: []string{"LeftTwistUpperArm", "RightTwistUpperArm"},
 		Sockets:       []string{"head_top", "hand_l", "hand_r"},
-		Caps:          PeopleSkeletonCaps{HeroNear: 18000, NPCNear: 22000, Crowd: 6000},
+		Caps:          PeopleSkeletonCaps{HeroNear: 15000, NPCNear: 15000, Mid: 7000, Crowd: 6000},
+		Lod:           PeopleSkeletonLod{MidFromM: 7, Near: PeopleLodPieces{Hand: 900, Head: 1600, Hat: 1300}, Mid: PeopleLodPieces{Hand: 250, Head: 700, Hat: 500}},
+		TwistFadeDeg:  PeopleTwistFade{From: 120, To: 170},
 		ServerSpeedMS: PeopleSkeletonSpeeds{Walk: 1.67, Run: 3.0},
 	}
 }
@@ -39,9 +41,19 @@ func TestPeopleSkeletonRejected(t *testing.T) {
 		"socket_twice":     func(s *PeopleSkeleton) { s.Sockets = append(s.Sockets, "head_top") },
 		"no_sockets":       func(s *PeopleSkeleton) { s.Sockets = nil },
 		"cap_tiny":         func(s *PeopleSkeleton) { s.Caps.HeroNear = 500 },
-		"npc_below_hero":   func(s *PeopleSkeleton) { s.Caps.NPCNear = 17000 },
+		"npc_below_hero":   func(s *PeopleSkeleton) { s.Caps.NPCNear = 14000 },
 		"cap_huge":         func(s *PeopleSkeleton) { s.Caps.HeroNear = 90000 },
-		"crowd_over_hero":  func(s *PeopleSkeleton) { s.Caps.Crowd = 19000; s.Caps.HeroNear = 18000 },
+		"hero_over_budget": func(s *PeopleSkeleton) { s.Caps.HeroNear = 15001; s.Caps.NPCNear = 15001 },
+		"npc_over_budget":  func(s *PeopleSkeleton) { s.Caps.NPCNear = 21000 },
+		"mid_over_hero":    func(s *PeopleSkeleton) { s.Caps.Mid = 15001 },
+		"crowd_over_mid":   func(s *PeopleSkeleton) { s.Caps.Crowd = 7001 },
+		"mid_from_near":    func(s *PeopleSkeleton) { s.Lod.MidFromM = 1 },
+		"mid_from_nan":     func(s *PeopleSkeleton) { s.Lod.MidFromM = math.NaN() },
+		"hand_tiny":        func(s *PeopleSkeleton) { s.Lod.Near.Hand = 10 },
+		"pieces_eat_body":  func(s *PeopleSkeleton) { s.Lod.Near.Head = 9000 },
+		"mid_bigger":       func(s *PeopleSkeleton) { s.Lod.Mid.Hat = 2000 },
+		"twist_fade_flat":  func(s *PeopleSkeleton) { s.TwistFadeDeg = PeopleTwistFade{From: 170, To: 120} },
+		"twist_fade_over":  func(s *PeopleSkeleton) { s.TwistFadeDeg.To = 181 },
 		"walk_zero":        func(s *PeopleSkeleton) { s.ServerSpeedMS.Walk = 0 },
 		"walk_nan":         func(s *PeopleSkeleton) { s.ServerSpeedMS.Walk = math.NaN() },
 		"run_under_walk":   func(s *PeopleSkeleton) { s.ServerSpeedMS.Run = 1 },
@@ -104,7 +116,7 @@ func TestPeopleSkeletonRead(t *testing.T) {
 		t.Fatalf("a world without the block: %+v, %v", c, err)
 	}
 	bones := `["` + strings.Join(peopleBones(), `","`) + `"]`
-	src := `people_skeleton: {root: "Root", bones: ` + bones + `, twist: ["LeftTwistUpperArm"], sockets: ["head_top"], caps: {hero_near: 18000, npc_near: 22000, crowd: 6000}, server_speed_m_s: {walk: 1.67, run: 3}}
+	src := `people_skeleton: {root: "Root", bones: ` + bones + `, twist: ["LeftTwistUpperArm"], sockets: ["head_top"], caps: {hero_near: 15000, npc_near: 15000, mid: 7000, crowd: 6000}, lod: {mid_from_m: 7, near: {hand: 900, head: 1600, hat: 1300}, mid: {hand: 250, head: 700, hat: 500}}, twist_fade_deg: {from: 120, to: 170}, server_speed_m_s: {walk: 1.67, run: 3}}
 combat_look: {points: [{id: "a", bone: "Head"}]}`
 	c, err := readPeopleSkeleton(ctx.CompileString(src))
 	if err != nil || c == nil || len(c.Bones) != 52 {
@@ -114,11 +126,14 @@ combat_look: {points: [{id: "a", bone: "Head"}]}`
 	if view["root"] != "Root" || len(view["bones"].([]string)) != 52 {
 		t.Fatalf("client view %+v", view)
 	}
+	if view["caps"].(map[string]any)["mid"] != 7000 || view["lod"].(map[string]any)["mid_from_m"] != 7.0 || view["twist_fade_deg"].(map[string]any)["to"] != 170.0 {
+		t.Fatalf("client view lacks the step numbers: %+v", view)
+	}
 	for name, bad := range map[string]string{
 		"unknown_field": strings.Replace(src, `twist:`, `looks: true, twist:`, 1),
-		"string_cap":    strings.Replace(src, `hero_near: 18000`, `hero_near: "big"`, 1),
+		"string_cap":    strings.Replace(src, `hero_near: 15000`, `hero_near: "big"`, 1),
 		"bone_outside":  strings.Replace(src, `bone: "Head"`, `bone: "Tail"`, 1),
-		"cap_bad":       strings.Replace(src, `hero_near: 18000`, `hero_near: 99`, 1),
+		"cap_bad":       strings.Replace(src, `hero_near: 15000`, `hero_near: 99`, 1),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := readPeopleSkeleton(ctx.CompileString(bad)); err == nil || !strings.Contains(err.Error(), "people_skeleton") {

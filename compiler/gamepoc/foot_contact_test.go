@@ -10,7 +10,7 @@ import (
 )
 
 func footContactFixture() FootContact {
-	return FootContact{Hero: true, BlendS: 0.08, MaxLiftM: 0.12, MaxDropM: 0.06, MaxPelvisM: 0.06, Reach: 0.995, MaxTiltDeg: 15, FlatBandM: 0.03, TiltFromM: 0.01, PinMaxM: 0.08, PinSpeedMinMS: 0.3}
+	return FootContact{Hero: true, BlendS: 0.08, MaxLiftM: 0.12, MaxDropM: 0.06, MaxPelvisM: 0.06, Reach: 0.995, MaxTiltDeg: 15, FlatBandM: 0.03, TiltFromM: 0.01, PinMaxM: 0.08, PinSpeedMinMS: 0.3, PinFrom: 0.6}
 }
 
 func TestFootContactAcceptedAndProjected(t *testing.T) {
@@ -19,7 +19,7 @@ func TestFootContactAcceptedAndProjected(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ := json.Marshal(clientFootContact(&c))
-	want := `{"blend_s":0.08,"flat_band_m":0.03,"hero":true,"max_drop_m":0.06,"max_lift_m":0.12,"max_pelvis_m":0.06,"max_tilt_deg":15,"pin_max_m":0.08,"pin_speed_min_ms":0.3,"reach":0.995,"tilt_from_m":0.01}`
+	want := `{"blend_s":0.08,"flat_band_m":0.03,"hero":true,"max_drop_m":0.06,"max_lift_m":0.12,"max_pelvis_m":0.06,"max_tilt_deg":15,"pin_from":0.6,"pin_max_m":0.08,"pin_speed_min_ms":0.3,"reach":0.995,"tilt_from_m":0.01}`
 	if string(raw) != want {
 		t.Fatalf("client foot contact:\n got %s\nwant %s", raw, want)
 	}
@@ -37,6 +37,8 @@ func TestFootContactAcceptedAndProjected(t *testing.T) {
 		func(c *FootContact) { c.TiltFromM = 0.05 },
 		func(c *FootContact) { c.PinMaxM, c.PinSpeedMinMS = 0, 0 },
 		func(c *FootContact) { c.PinMaxM, c.PinSpeedMinMS = 0.15, 2 },
+		func(c *FootContact) { c.PinFrom = 0.05 },
+		func(c *FootContact) { c.PinFrom = 0.95 },
 	} {
 		c := footContactFixture()
 		edge(&c)
@@ -79,6 +81,9 @@ func TestFootContactRejected(t *testing.T) {
 		"pin_speed_neg":   func(c *FootContact) { c.PinSpeedMinMS = -0.1 },
 		"pin_speed_fast":  func(c *FootContact) { c.PinSpeedMinMS = 3 },
 		"pin_speed_inf":   func(c *FootContact) { c.PinSpeedMinMS = math.Inf(1) },
+		"pin_from_zero":   func(c *FootContact) { c.PinFrom = 0 },
+		"pin_from_one":    func(c *FootContact) { c.PinFrom = 1 },
+		"pin_from_nan":    func(c *FootContact) { c.PinFrom = math.NaN() },
 	}
 	for name, spoil := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -94,7 +99,7 @@ func TestFootContactRejected(t *testing.T) {
 // The block as CUE writes it: read, checked and refused by its type, unknown fields and bad numbers alike.
 func TestFootContactRead(t *testing.T) {
 	ctx := cuecontext.New()
-	good := ctx.CompileString(`foot_contact: {hero: true, blend_s: 0.08, max_lift_m: 0.12, max_drop_m: 0.06, max_pelvis_m: 0.06, reach: 0.995, max_tilt_deg: 15, flat_band_m: 0.03, tilt_from_m: 0.01, pin_max_m: 0.08, pin_speed_min_ms: 0.3}`)
+	good := ctx.CompileString(`foot_contact: {hero: true, blend_s: 0.08, max_lift_m: 0.12, max_drop_m: 0.06, max_pelvis_m: 0.06, reach: 0.995, max_tilt_deg: 15, flat_band_m: 0.03, tilt_from_m: 0.01, pin_max_m: 0.08, pin_speed_min_ms: 0.3, pin_from: 0.6}`)
 	c, err := readFootContact(good)
 	if err != nil || c == nil || *c != footContactFixture() {
 		t.Fatalf("read %+v, %v", c, err)

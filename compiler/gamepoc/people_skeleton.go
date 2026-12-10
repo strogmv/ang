@@ -25,8 +25,13 @@ type PeopleSkeleton struct {
 	Twist []string `json:"twist"`
 	// Sockets: the body sockets (Marker3D on a bone) every pack carries.
 	Sockets []string `json:"sockets"`
-	// Caps: triangle ceilings of a pack (body plus hands): the hero and named people (near), the crowd (far).
+	// Caps: triangle ceilings of what one person draws at once (body, head, hands, hair or hard hat): the hero and named people (near), the near people far from the
+	// frame's centre (mid), the crowd (far; the body alone).
 	Caps PeopleSkeletonCaps `json:"caps"`
+	// Lod: how the packer cuts the pieces of the near and mid steps, and the distance from which the client draws the mid step.
+	Lod PeopleSkeletonLod `json:"lod"`
+	// TwistFadeDeg: the shoulder twist helper fades out between these two lifts of the arm from rest (degrees; twist_helper.gd).
+	TwistFadeDeg PeopleTwistFade `json:"twist_fade_deg"`
 	// ServerSpeedMS: the hero's walk and run the pack's clips are checked against (life.cue hero_body: 1.67 m/s, run x1.8).
 	ServerSpeedMS PeopleSkeletonSpeeds `json:"server_speed_m_s"`
 }
@@ -35,8 +40,33 @@ type PeopleSkeletonCaps struct {
 	HeroNear int `json:"hero_near"`
 	// NPCNear: the near people with a swapped head, hair and hard hat (the body without a head, a bust, hair or a hard hat, the hands).
 	NPCNear int `json:"npc_near"`
-	Crowd   int `json:"crowd"`
+	// Mid: the same person drawn from lod.mid_from_m away from the frame's centre.
+	Mid   int `json:"mid"`
+	Crowd int `json:"crowd"`
 }
+
+// PeopleSkeletonLod: triangles of the pieces other than the body in each step (the body gets the rest of the cap), and where the mid step starts.
+type PeopleSkeletonLod struct {
+	MidFromM float64         `json:"mid_from_m"`
+	Near     PeopleLodPieces `json:"near"`
+	Mid      PeopleLodPieces `json:"mid"`
+}
+
+// PeopleLodPieces: one hand, one head and what sits on it (the hairstyle or the hard hat, one of the two on a person), in triangles.
+type PeopleLodPieces struct {
+	Hand int `json:"hand"`
+	Head int `json:"head"`
+	Hat  int `json:"hat"`
+}
+
+type PeopleTwistFade struct {
+	From float64 `json:"from"`
+	To   float64 `json:"to"`
+}
+
+// peopleLargeAssetTriangles is the owner's budget for a large asset (CLAUDE.md, «Ассеты»: small up to 1.5 k triangles, medium up to 5 k, large up to 15 k): a person on the near
+// step is a large asset, so no cap of the near step may go above it (the test pass of the people merge, finding 6, found 22 k a person).
+const peopleLargeAssetTriangles = 15000
 
 type PeopleSkeletonSpeeds struct {
 	Walk float64 `json:"walk"`
@@ -141,8 +171,31 @@ func checkPeopleSkeleton(s PeopleSkeleton) error {
 	if len(s.Sockets) == 0 {
 		return fmt.Errorf("sockets: none (a thing asks the body for a socket by name)")
 	}
-	if s.Caps.HeroNear < 1000 || s.Caps.HeroNear > 40000 || s.Caps.NPCNear < s.Caps.HeroNear || s.Caps.NPCNear > 40000 || s.Caps.Crowd < 500 || s.Caps.Crowd > 20000 || s.Caps.Crowd > s.Caps.HeroNear {
-		return fmt.Errorf("caps %+v: hero_near 1000..40000, npc_near from hero_near to 40000, crowd 500..20000 and not above hero_near", s.Caps)
+	if s.Caps.HeroNear < 1000 || s.Caps.HeroNear > peopleLargeAssetTriangles || s.Caps.NPCNear < s.Caps.HeroNear || s.Caps.NPCNear > peopleLargeAssetTriangles ||
+		s.Caps.Mid < 500 || s.Caps.Mid > s.Caps.HeroNear || s.Caps.Crowd < 500 || s.Caps.Crowd > s.Caps.Mid {
+		return fmt.Errorf("caps %+v: hero_near 1000..%d (the owner's large-asset budget), npc_near from hero_near to %d, mid 500..hero_near and crowd 500..mid", s.Caps, peopleLargeAssetTriangles, peopleLargeAssetTriangles)
+	}
+	if !finite(s.Lod.MidFromM) || s.Lod.MidFromM < 2 || s.Lod.MidFromM > 30 {
+		return fmt.Errorf("lod.mid_from_m %v: 2..30 m from the frame's centre", s.Lod.MidFromM)
+	}
+	for _, step := range []struct {
+		name string
+		p    PeopleLodPieces
+		cap  int
+	}{{"near", s.Lod.Near, s.Caps.NPCNear}, {"mid", s.Lod.Mid, s.Caps.Mid}} {
+		if step.p.Hand < 50 || step.p.Head < 200 || step.p.Hat < 100 {
+			return fmt.Errorf("lod.%s %+v: a hand needs 50 triangles, a head 200, a hard hat 100 at the least", step.name, step.p)
+		}
+		// the body must keep at least half of the step's cap: two hands, a head and the larger of the hard hat take the rest
+		if rest := step.cap - 2*step.p.Hand - step.p.Head - step.p.Hat; rest < step.cap/2 {
+			return fmt.Errorf("lod.%s %+v: two hands, a head and a hard hat leave %d of the cap %d for the body (at least half is needed)", step.name, step.p, rest, step.cap)
+		}
+	}
+	if s.Lod.Mid.Hand > s.Lod.Near.Hand || s.Lod.Mid.Head > s.Lod.Near.Head || s.Lod.Mid.Hat > s.Lod.Near.Hat {
+		return fmt.Errorf("lod: the mid step %+v has more of a piece than the near step %+v", s.Lod.Mid, s.Lod.Near)
+	}
+	if !finite(s.TwistFadeDeg.From) || !finite(s.TwistFadeDeg.To) || s.TwistFadeDeg.From <= 0 || s.TwistFadeDeg.To <= s.TwistFadeDeg.From || s.TwistFadeDeg.To > 180 {
+		return fmt.Errorf("twist_fade_deg %+v: 0 < from < to <= 180 degrees", s.TwistFadeDeg)
 	}
 	if !finite(s.ServerSpeedMS.Walk) || s.ServerSpeedMS.Walk <= 0 || s.ServerSpeedMS.Walk > 3 || !finite(s.ServerSpeedMS.Run) || s.ServerSpeedMS.Run <= s.ServerSpeedMS.Walk || s.ServerSpeedMS.Run > 8 {
 		return fmt.Errorf("server_speed_m_s %+v: walk 0..3 m/s and run above walk, up to 8 m/s", s.ServerSpeedMS)
@@ -194,7 +247,11 @@ func checkNamedBones(s PeopleSkeleton, part string, tree any) error {
 func clientPeopleSkeleton(s *PeopleSkeleton) map[string]any {
 	return map[string]any{
 		"root": s.Root, "bones": s.Bones, "twist": s.Twist, "sockets": s.Sockets,
-		"caps":             map[string]any{"hero_near": s.Caps.HeroNear, "npc_near": s.Caps.NPCNear, "crowd": s.Caps.Crowd},
+		"caps": map[string]any{"hero_near": s.Caps.HeroNear, "npc_near": s.Caps.NPCNear, "mid": s.Caps.Mid, "crowd": s.Caps.Crowd},
+		"lod": map[string]any{"mid_from_m": s.Lod.MidFromM,
+			"near": map[string]any{"hand": s.Lod.Near.Hand, "head": s.Lod.Near.Head, "hat": s.Lod.Near.Hat},
+			"mid":  map[string]any{"hand": s.Lod.Mid.Hand, "head": s.Lod.Mid.Head, "hat": s.Lod.Mid.Hat}},
+		"twist_fade_deg":   map[string]any{"from": s.TwistFadeDeg.From, "to": s.TwistFadeDeg.To},
 		"server_speed_m_s": map[string]any{"walk": s.ServerSpeedMS.Walk, "run": s.ServerSpeedMS.Run},
 	}
 }
