@@ -3,6 +3,7 @@ package mock
 
 import (
 	"context"
+	"sync"
 
 	"github.com/example/blog/internal/port"
 )
@@ -10,6 +11,11 @@ import (
 type MockPolicyEngine struct {
 	EvaluateFunc  func(ctx context.Context, input port.PolicyInput) (port.PolicyDecision, error)
 	EvaluateCalls []MockPolicyEngineEvaluateCall
+
+	// callsMu guards every <Method>Calls slice: a call appends under it and
+	// <Method>CallsSnapshot reads under it. The slices stay exported so a
+	// single-goroutine test can still read them directly.
+	callsMu sync.Mutex
 }
 
 var _ port.PolicyEngine = (*MockPolicyEngine)(nil)
@@ -24,11 +30,21 @@ type MockPolicyEngineEvaluateCall struct {
 }
 
 func (m *MockPolicyEngine) Evaluate(ctx context.Context, input port.PolicyInput) (port.PolicyDecision, error) {
+	m.callsMu.Lock()
 	m.EvaluateCalls = append(m.EvaluateCalls, MockPolicyEngineEvaluateCall{Ctx: ctx, Input: input})
+	m.callsMu.Unlock()
 	if m.EvaluateFunc != nil {
 		return m.EvaluateFunc(ctx, input)
 	}
 	var ret0 port.PolicyDecision
 	var ret1 error
 	return ret0, ret1
+}
+
+// EvaluateCallsSnapshot returns a copy of the recorded Evaluate calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockPolicyEngine) EvaluateCallsSnapshot() []MockPolicyEngineEvaluateCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockPolicyEngineEvaluateCall(nil), m.EvaluateCalls...)
 }

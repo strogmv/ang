@@ -9,6 +9,7 @@ import (
 type PostRepositoryMock struct {
 	FindByIDFunc              func(ctx context.Context, id string) (*domain.Post, error)
 	SaveFunc                  func(ctx context.Context, item *domain.Post) error
+	SaveBatchFunc             func(ctx context.Context, items []*domain.Post) error
 	DeleteFunc                func(ctx context.Context, id string) error
 	InsertFunc                func(ctx context.Context, item *domain.Post) error
 	UpdateFunc                func(ctx context.Context, item *domain.Post) error
@@ -32,6 +33,13 @@ func (m *PostRepositoryMock) FindByID(ctx context.Context, id string) (*domain.P
 func (m *PostRepositoryMock) Save(ctx context.Context, item *domain.Post) error {
 	if m.SaveFunc != nil {
 		return m.SaveFunc(ctx, item)
+	}
+	return nil
+}
+
+func (m *PostRepositoryMock) SaveBatch(ctx context.Context, items []*domain.Post) error {
+	if m.SaveBatchFunc != nil {
+		return m.SaveBatchFunc(ctx, items)
 	}
 	return nil
 }

@@ -3,7 +3,6 @@ info:
   title: "ANG API"
   version: "0.1.0"
   x-ang-version: 0.2.2
-  x-ang-input-hash: 2296caed74fdde9812254e75795150a89ee654796273fcb9ef6ddb9c5d768fd5
   x-ang-compiler-hash: c6ff969c4f849a3d43096b736ea8243bff5fb2015fae31865c80a26ea3379894
 paths:
   /assistant/chat:
@@ -19,10 +18,10 @@ paths:
       responses:
         '200':
           description: OK
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ChatWithAssistantResponse'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatWithAssistantResponse'
         '401':
           description: Unauthorized
         '400':
@@ -44,10 +43,10 @@ paths:
       responses:
         '200':
           description: OK
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/LoginResponse'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
         '401':
           description: Unauthorized
         '400':
@@ -69,10 +68,10 @@ paths:
       responses:
         '200':
           description: OK
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/GetProfileResponse'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetProfileResponse'
         '401':
           description: Unauthorized
         '400':
@@ -95,10 +94,10 @@ paths:
       responses:
         '200':
           description: OK
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UpdateProfileResponse'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpdateProfileResponse'
         '401':
           description: Unauthorized
         '400':
@@ -122,10 +121,10 @@ paths:
       responses:
         '200':
           description: OK
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/RegisterResponse'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegisterResponse'
         '401':
           description: Unauthorized
         '400':
@@ -147,10 +146,10 @@ paths:
       responses:
         '200':
           description: OK
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/DeleteCommentResponse'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeleteCommentResponse'
         '401':
           description: Unauthorized
         '400':
@@ -173,10 +172,10 @@ paths:
       responses:
         '200':
           description: OK
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UpdateCommentResponse'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpdateCommentResponse'
         '401':
           description: Unauthorized
         '400':
@@ -217,10 +216,10 @@ paths:
       responses:
         '200':
           description: OK
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ListMyPostsResponse'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListMyPostsResponse'
         '401':
           description: Unauthorized
         '400':
@@ -253,10 +252,10 @@ paths:
       responses:
         '200':
           description: OK
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ListPostsResponse'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListPostsResponse'
         '401':
           description: Unauthorized
         '400':
@@ -280,10 +279,10 @@ paths:
       responses:
         '200':
           description: OK
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreatePostResponse'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatePostResponse'
         '401':
           description: Unauthorized
         '400':
@@ -310,10 +309,10 @@ paths:
       responses:
         '200':
           description: OK
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/DeletePostResponse'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeletePostResponse'
         '401':
           description: Unauthorized
         '400':
@@ -339,10 +338,10 @@ paths:
       responses:
         '200':
           description: OK
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UpdatePostResponse'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpdatePostResponse'
         '401':
           description: Unauthorized
         '400':
@@ -369,10 +368,10 @@ paths:
       responses:
         '200':
           description: OK
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ArchivePostResponse'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArchivePostResponse'
         '401':
           description: Unauthorized
         '400':
@@ -398,10 +397,10 @@ paths:
       responses:
         '200':
           description: OK
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PublishPostResponse'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublishPostResponse'
         '401':
           description: Unauthorized
         '400':
@@ -428,10 +427,10 @@ paths:
       responses:
         '200':
           description: OK
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/SubmitPostResponse'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmitPostResponse'
         '401':
           description: Unauthorized
         '400':
@@ -465,10 +464,10 @@ paths:
       responses:
         '200':
           description: OK
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ListCommentsResponse'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListCommentsResponse'
         '401':
           description: Unauthorized
         '400':
@@ -489,10 +488,10 @@ paths:
       responses:
         '200':
           description: OK
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateCommentResponse'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateCommentResponse'
         '401':
           description: Unauthorized
         '400':
@@ -526,10 +525,10 @@ paths:
       responses:
         '200':
           description: OK
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/GetPostResponse'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetPostResponse'
         '401':
           description: Unauthorized
         '400':
@@ -556,10 +555,10 @@ paths:
       responses:
         '200':
           description: OK
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ListTagsResponse'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListTagsResponse'
         '401':
           description: Unauthorized
         '400':
@@ -582,10 +581,10 @@ paths:
       responses:
         '200':
           description: OK
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateTagResponse'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateTagResponse'
         '401':
           description: Unauthorized
         '400':
@@ -611,10 +610,10 @@ paths:
       responses:
         '200':
           description: OK
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/DeleteTagResponse'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeleteTagResponse'
         '401':
           description: Unauthorized
         '400':
@@ -639,10 +638,10 @@ paths:
       responses:
         '200':
           description: OK
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UpdateTagResponse'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpdateTagResponse'
         '401':
           description: Unauthorized
         '400':
@@ -666,10 +665,10 @@ paths:
       responses:
         '200':
           description: OK
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/SendInvitationEmailResponse'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SendInvitationEmailResponse'
         '401':
           description: Unauthorized
         '400':
@@ -691,10 +690,10 @@ paths:
       responses:
         '200':
           description: OK
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/SendPasswordResetEmailResponse'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SendPasswordResetEmailResponse'
         '401':
           description: Unauthorized
         '400':
@@ -751,7 +750,7 @@ components:
         messages:
           type: array
           items:
-            type: string
+            $ref: '#/components/schemas/ChatWithAssistantRequestMessagesItem'
       required:
         - userid
         - message
@@ -926,7 +925,7 @@ components:
         tags:
           type: array
           items:
-            type: string
+            $ref: '#/components/schemas/GetPostResponseTagsItem'
       required:
         - id
         - title
@@ -983,7 +982,7 @@ components:
         data:
           type: array
           items:
-            type: string
+            $ref: '#/components/schemas/ListCommentsResponseData'
         total:
           type: integer
           format: int64
@@ -1013,7 +1012,7 @@ components:
         data:
           type: array
           items:
-            type: string
+            $ref: '#/components/schemas/ListMyPostsResponseData'
       required:
         - data
     ListPostsRequest:
@@ -1036,7 +1035,7 @@ components:
         data:
           type: array
           items:
-            type: string
+            $ref: '#/components/schemas/ListPostsResponseData'
         total:
           type: integer
           format: int64
@@ -1058,7 +1057,7 @@ components:
         data:
           type: array
           items:
-            type: string
+            $ref: '#/components/schemas/ListTagsResponseData'
       required:
         - data
     LoginRequest:
@@ -1079,7 +1078,7 @@ components:
         refreshtoken:
           type: string
         user:
-          type: string
+          $ref: '#/components/schemas/LoginResponseUser'
       required:
         - accesstoken
         - refreshtoken
@@ -1360,6 +1359,22 @@ components:
         - id
         - name
         - slug
+    LoginResponseUser:
+      type: object
+      properties:
+        id:
+          type: string
+        email:
+          type: string
+        name:
+          type: string
+        role:
+          type: string
+      required:
+        - id
+        - email
+        - name
+        - role
   securitySchemes:
     bearerAuth:
       type: http

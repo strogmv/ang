@@ -1,6 +1,6 @@
 import ky from 'ky';
-import { useAuthStore } from './auth-store';
-import { endpointMeta } from './endpoints/meta';
+import { AUTH_SESSION_HEADER, getHeaderAuthSession, useAuthStore } from './auth-store';
+import { requestDefaults, requestOverrides, retryStrategies, type RequestRule, type RetryStrategy } from './endpoints/request-policy';
 import { ErrorCode, ProblemDetail } from './types';
 import * as Types from './types';
 import { isProblemDetailLike, normalizeApiError } from './error-normalizer';
@@ -68,6 +68,34 @@ export const setResponseValidationReporter = (reporter: ResponseValidationReport
   responseValidationReporter = reporter;
 };
 
+export type ApiClientRequestInfo = { url: string; method: string };
+
+/**
+ * Hooks the app installs around every request: marking background requests
+ * with a header, reading session headers, reacting to an ended session. Every
+ * beforeRequest is followed by exactly one afterResponse (response is
+ * undefined when the request never got one). A throwing hook is logged and
+ * never breaks the request.
+ */
+export type ApiClientHooks = {
+  beforeRequest?: (headers: Headers, request: ApiClientRequestInfo) => void;
+  afterResponse?: (response: Response | undefined, request: ApiClientRequestInfo, data: unknown) => void;
+};
+
+let apiClientHooks: ApiClientHooks = {};
+
+export const setApiClientHooks = (hooks: ApiClientHooks) => {
+  apiClientHooks = hooks;
+};
+
+const runHook = (name: string, run: () => void) => {
+  try {
+    run();
+  } catch (hookError) {
+    apiLogger.error(`[ANG SDK] ${name} hook failed`, hookError);
+  }
+};
+
 /**
  * Interface for Client-Side Encryption.
  * If provided, SDK will use it to handle fields marked as Encrypted<T>.
@@ -93,14 +121,29 @@ const hex = (len: number) => {
   return Array.from(arr, (byte) => byte.toString(16).padStart(2, '0')).join('');
 };
 
-const findEndpointMeta = (url: string | undefined) => {
-  if (!url) return undefined;
-  const pathOnly = url.split('?')[0] || url;
-  for (const meta of Object.values(endpointMeta)) {
-    const pattern = meta.path.replace(/\{[^}]+\}/g, '[^/]+');
-    if (new RegExp(`^${pattern}$`).test(pathOnly)) return meta;
+type RequestPolicy = { retryStrategy?: RetryStrategy; noStore: boolean; idempotent: boolean };
+type CompiledRequestOverride = { method: string; pattern: RegExp; literalLength: number; rule: RequestRule };
+let compiledRequestOverrides: CompiledRequestOverride[] | null = null;
+
+// The rule of a request: its operation's own rule when it differs from the
+// method's default, else the default. Matched on method and path, the most
+// literal path winning, so a POST never inherits the GET rule of the same path.
+const findRequestPolicy = (method: string | undefined, url: string | undefined): RequestPolicy => {
+  const verb = (method || 'GET').toUpperCase();
+  const pathOnly = (url || '').split('?')[0] || '';
+  compiledRequestOverrides ??= requestOverrides.map(([m, path, strategy, noStore, idempotent]) => ({
+    method: m,
+    pattern: new RegExp(`^${path.replace(/\{[^}]+\}/g, '[^/]+')}$`),
+    literalLength: path.replace(/\{[^}]+\}/g, '').length,
+    rule: [strategy, noStore, idempotent] as const,
+  }));
+  let best: CompiledRequestOverride | undefined;
+  for (const override of compiledRequestOverrides) {
+    if (override.method !== verb || !override.pattern.test(pathOnly)) continue;
+    if (!best || override.literalLength > best.literalLength) best = override;
   }
-  return undefined;
+  const [strategy, noStore, idempotent] = best?.rule ?? requestDefaults[verb] ?? [-1, false, false];
+  return { retryStrategy: strategy >= 0 ? retryStrategies[strategy] : undefined, noStore, idempotent };
 };
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -111,7 +154,7 @@ type AuthStoreUserLike = {
 
 type ApiClientRequestMeta = {
   traceId: string;
-  endpointMeta?: ReturnType<typeof findEndpointMeta>;
+  retryStrategy?: RetryStrategy;
   retryAttempt: number;
 };
 
@@ -197,14 +240,14 @@ const makeError = (message: string, config: ApiRequestConfig, meta: ApiClientReq
 };
 
 const shouldRetry = (meta: ApiClientRequestMeta, status?: number, networkError = false) => {
-  const strategy = meta.endpointMeta?.retryStrategy;
+  const strategy = meta.retryStrategy;
   if (!strategy || meta.retryAttempt >= Number(strategy.maxAttempts || 0)) return false;
   if (networkError) return Boolean(strategy.retryNetworkErrors);
   return typeof status === 'number' && Array.isArray(strategy.retryOnStatuses) && strategy.retryOnStatuses.includes(status);
 };
 
 const retryDelay = (meta: ApiClientRequestMeta) => {
-  const baseDelay = Math.max(0, Number(meta.endpointMeta?.retryStrategy?.baseDelayMs || 0));
+  const baseDelay = Math.max(0, Number(meta.retryStrategy?.baseDelayMs || 0));
   return baseDelay * Math.pow(2, meta.retryAttempt);
 };
 
@@ -286,13 +329,15 @@ class KyApiClient {
 
     while (true) {
       const attempt = Number(config.retryAttempt || 0);
-      const endpoint = findEndpointMeta(config.url);
+      const policy = findRequestPolicy(config.method, config.url);
       const meta: ApiClientRequestMeta = {
         traceId: `${hex(32)}-${hex(16)}`,
-        endpointMeta: endpoint,
+        retryStrategy: policy.retryStrategy,
         retryAttempt: attempt,
       };
       const headers = new Headers(config.headers);
+      const headerSession = getHeaderAuthSession();
+      if (headerSession) headers.set(AUTH_SESSION_HEADER, headerSession);
       const token = useAuthStore.getState().token;
       const hasExplicitAuthorization = Boolean(getHeaderValue(config.headers, 'Authorization'));
       if (token && !hasExplicitAuthorization) headers.set('Authorization', `Bearer ${token}`);
@@ -302,12 +347,14 @@ class KyApiClient {
       headers.set('traceparent', `00-${meta.traceId.slice(0, 32)}-${meta.traceId.slice(33)}-01`);
 
       let requestUrl = appendQuery(joinUrl(this.defaults.baseURL, config.url), config.params);
-      if ((endpoint?.cachePolicy === 'realtime' || endpoint?.cachePolicy === 'bypass' || endpoint?.cachePolicy === 'no-store') && config.method === 'GET') {
+      if (policy.noStore && config.method === 'GET') {
         requestUrl = appendQuery(requestUrl, { _rt: Date.now().toString() });
         headers.set('Cache-Control', 'no-store, no-cache, max-age=0, must-revalidate');
         headers.set('Pragma', 'no-cache');
       }
-      if (endpoint?.idempotent && config.method !== 'GET' && !headers.has('Idempotency-Key')) headers.set('Idempotency-Key', hex(32));
+      if (policy.idempotent && config.method !== 'GET' && !headers.has('Idempotency-Key')) headers.set('Idempotency-Key', hex(32));
+      const requestInfo: ApiClientRequestInfo = { url: config.url, method: config.method };
+      runHook('beforeRequest', () => apiClientHooks.beforeRequest?.(headers, requestInfo));
 
       const kyOptions: Parameters<typeof ky>[1] = {
         method: config.method,
@@ -335,6 +382,7 @@ class KyApiClient {
         response = await ky(requestUrl, kyOptions);
         data = await readResponseBody(response);
       } catch (cause) {
+        runHook('afterResponse', () => apiClientHooks.afterResponse?.(undefined, requestInfo, undefined));
         if (config.signal?.aborted) throw cause;
         const error = makeError(cause instanceof Error ? cause.message : 'Network request failed', config, meta, undefined, undefined, true);
         if (shouldRetry(meta, undefined, true)) {
@@ -346,6 +394,7 @@ class KyApiClient {
         throw normalizeError(error);
       }
 
+      runHook('afterResponse', () => apiClientHooks.afterResponse?.(response, requestInfo, data));
       if (response.ok) {
         return { data: data as T, status: response.status, statusText: response.statusText, headers: response.headers, config };
       }

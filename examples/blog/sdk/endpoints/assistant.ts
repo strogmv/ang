@@ -30,7 +30,7 @@ const omitKeys = (params: ParamRecord, keys: string[]): ParamRecord => {
   return next;
 };
 export const chatWithAssistant = (
-  params: Types.ChatWithAssistantRequest = {} as Types.ChatWithAssistantRequest,
+  params: Types.ChatWithAssistantRequest,
   requestOptions: ApiRequestOptions = {}
 ) => {
   return apiClient.post<Types.ChatWithAssistantResponse>(`/assistant/chat`, params, { signal: requestOptions.signal }).then((r) => {

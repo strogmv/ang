@@ -3,11 +3,11 @@ package bootstrap
 import (
 	"context"
 
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/example/blog/internal/adapter/repository/postgres"
 	"github.com/example/blog/internal/config"
 	"github.com/example/blog/internal/port"
 	"github.com/example/blog/internal/service"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type RuntimeContainer struct {

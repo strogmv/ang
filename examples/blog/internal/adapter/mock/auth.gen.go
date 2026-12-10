@@ -3,6 +3,7 @@ package mock
 
 import (
 	"context"
+	"sync"
 
 	"github.com/example/blog/internal/port"
 )
@@ -20,6 +21,11 @@ type MockAuth struct {
 	RegisterCalls              []MockAuthRegisterCall
 	UpdateProfileFunc          func(ctx context.Context, req port.UpdateProfileRequest) (port.UpdateProfileResponse, error)
 	UpdateProfileCalls         []MockAuthUpdateProfileCall
+
+	// callsMu guards every <Method>Calls slice: a call appends under it and
+	// <Method>CallsSnapshot reads under it. The slices stay exported so a
+	// single-goroutine test can still read them directly.
+	callsMu sync.Mutex
 }
 
 var _ port.Auth = (*MockAuth)(nil)
@@ -34,7 +40,9 @@ type MockAuthGetProfileCall struct {
 }
 
 func (m *MockAuth) GetProfile(ctx context.Context, req port.GetProfileRequest) (port.GetProfileResponse, error) {
+	m.callsMu.Lock()
 	m.GetProfileCalls = append(m.GetProfileCalls, MockAuthGetProfileCall{Ctx: ctx, Req: req})
+	m.callsMu.Unlock()
 	if m.GetProfileFunc != nil {
 		return m.GetProfileFunc(ctx, req)
 	}
@@ -43,13 +51,23 @@ func (m *MockAuth) GetProfile(ctx context.Context, req port.GetProfileRequest) (
 	return ret0, ret1
 }
 
+// GetProfileCallsSnapshot returns a copy of the recorded GetProfile calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockAuth) GetProfileCallsSnapshot() []MockAuthGetProfileCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockAuthGetProfileCall(nil), m.GetProfileCalls...)
+}
+
 type MockAuthLoginCall struct {
 	Ctx context.Context
 	Req port.LoginRequest
 }
 
 func (m *MockAuth) Login(ctx context.Context, req port.LoginRequest) (port.LoginResponse, error) {
+	m.callsMu.Lock()
 	m.LoginCalls = append(m.LoginCalls, MockAuthLoginCall{Ctx: ctx, Req: req})
+	m.callsMu.Unlock()
 	if m.LoginFunc != nil {
 		return m.LoginFunc(ctx, req)
 	}
@@ -58,13 +76,23 @@ func (m *MockAuth) Login(ctx context.Context, req port.LoginRequest) (port.Login
 	return ret0, ret1
 }
 
+// LoginCallsSnapshot returns a copy of the recorded Login calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockAuth) LoginCallsSnapshot() []MockAuthLoginCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockAuthLoginCall(nil), m.LoginCalls...)
+}
+
 type MockAuthOnUserLoggedInAuditCall struct {
 	Ctx context.Context
 	Req port.OnUserLoggedInAuditRequest
 }
 
 func (m *MockAuth) OnUserLoggedInAudit(ctx context.Context, req port.OnUserLoggedInAuditRequest) (port.OnUserLoggedInAuditResponse, error) {
+	m.callsMu.Lock()
 	m.OnUserLoggedInAuditCalls = append(m.OnUserLoggedInAuditCalls, MockAuthOnUserLoggedInAuditCall{Ctx: ctx, Req: req})
+	m.callsMu.Unlock()
 	if m.OnUserLoggedInAuditFunc != nil {
 		return m.OnUserLoggedInAuditFunc(ctx, req)
 	}
@@ -73,13 +101,23 @@ func (m *MockAuth) OnUserLoggedInAudit(ctx context.Context, req port.OnUserLogge
 	return ret0, ret1
 }
 
+// OnUserLoggedInAuditCallsSnapshot returns a copy of the recorded OnUserLoggedInAudit calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockAuth) OnUserLoggedInAuditCallsSnapshot() []MockAuthOnUserLoggedInAuditCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockAuthOnUserLoggedInAuditCall(nil), m.OnUserLoggedInAuditCalls...)
+}
+
 type MockAuthOnUserRegisteredAuditCall struct {
 	Ctx context.Context
 	Req port.OnUserRegisteredAuditRequest
 }
 
 func (m *MockAuth) OnUserRegisteredAudit(ctx context.Context, req port.OnUserRegisteredAuditRequest) (port.OnUserRegisteredAuditResponse, error) {
+	m.callsMu.Lock()
 	m.OnUserRegisteredAuditCalls = append(m.OnUserRegisteredAuditCalls, MockAuthOnUserRegisteredAuditCall{Ctx: ctx, Req: req})
+	m.callsMu.Unlock()
 	if m.OnUserRegisteredAuditFunc != nil {
 		return m.OnUserRegisteredAuditFunc(ctx, req)
 	}
@@ -88,13 +126,23 @@ func (m *MockAuth) OnUserRegisteredAudit(ctx context.Context, req port.OnUserReg
 	return ret0, ret1
 }
 
+// OnUserRegisteredAuditCallsSnapshot returns a copy of the recorded OnUserRegisteredAudit calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockAuth) OnUserRegisteredAuditCallsSnapshot() []MockAuthOnUserRegisteredAuditCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockAuthOnUserRegisteredAuditCall(nil), m.OnUserRegisteredAuditCalls...)
+}
+
 type MockAuthRegisterCall struct {
 	Ctx context.Context
 	Req port.RegisterRequest
 }
 
 func (m *MockAuth) Register(ctx context.Context, req port.RegisterRequest) (port.RegisterResponse, error) {
+	m.callsMu.Lock()
 	m.RegisterCalls = append(m.RegisterCalls, MockAuthRegisterCall{Ctx: ctx, Req: req})
+	m.callsMu.Unlock()
 	if m.RegisterFunc != nil {
 		return m.RegisterFunc(ctx, req)
 	}
@@ -103,17 +151,35 @@ func (m *MockAuth) Register(ctx context.Context, req port.RegisterRequest) (port
 	return ret0, ret1
 }
 
+// RegisterCallsSnapshot returns a copy of the recorded Register calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockAuth) RegisterCallsSnapshot() []MockAuthRegisterCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockAuthRegisterCall(nil), m.RegisterCalls...)
+}
+
 type MockAuthUpdateProfileCall struct {
 	Ctx context.Context
 	Req port.UpdateProfileRequest
 }
 
 func (m *MockAuth) UpdateProfile(ctx context.Context, req port.UpdateProfileRequest) (port.UpdateProfileResponse, error) {
+	m.callsMu.Lock()
 	m.UpdateProfileCalls = append(m.UpdateProfileCalls, MockAuthUpdateProfileCall{Ctx: ctx, Req: req})
+	m.callsMu.Unlock()
 	if m.UpdateProfileFunc != nil {
 		return m.UpdateProfileFunc(ctx, req)
 	}
 	var ret0 port.UpdateProfileResponse
 	var ret1 error
 	return ret0, ret1
+}
+
+// UpdateProfileCallsSnapshot returns a copy of the recorded UpdateProfile calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockAuth) UpdateProfileCallsSnapshot() []MockAuthUpdateProfileCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockAuthUpdateProfileCall(nil), m.UpdateProfileCalls...)
 }

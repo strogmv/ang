@@ -9,6 +9,7 @@ import (
 type CommentRepositoryMock struct {
 	FindByIDFunc       func(ctx context.Context, id string) (*domain.Comment, error)
 	SaveFunc           func(ctx context.Context, item *domain.Comment) error
+	SaveBatchFunc      func(ctx context.Context, items []*domain.Comment) error
 	DeleteFunc         func(ctx context.Context, id string) error
 	InsertFunc         func(ctx context.Context, item *domain.Comment) error
 	UpdateFunc         func(ctx context.Context, item *domain.Comment) error
@@ -29,6 +30,13 @@ func (m *CommentRepositoryMock) FindByID(ctx context.Context, id string) (*domai
 func (m *CommentRepositoryMock) Save(ctx context.Context, item *domain.Comment) error {
 	if m.SaveFunc != nil {
 		return m.SaveFunc(ctx, item)
+	}
+	return nil
+}
+
+func (m *CommentRepositoryMock) SaveBatch(ctx context.Context, items []*domain.Comment) error {
+	if m.SaveBatchFunc != nil {
+		return m.SaveBatchFunc(ctx, items)
 	}
 	return nil
 }

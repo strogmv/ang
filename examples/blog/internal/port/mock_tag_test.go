@@ -9,6 +9,7 @@ import (
 type TagRepositoryMock struct {
 	FindByIDFunc   func(ctx context.Context, id string) (*domain.Tag, error)
 	SaveFunc       func(ctx context.Context, item *domain.Tag) error
+	SaveBatchFunc  func(ctx context.Context, items []*domain.Tag) error
 	DeleteFunc     func(ctx context.Context, id string) error
 	InsertFunc     func(ctx context.Context, item *domain.Tag) error
 	UpdateFunc     func(ctx context.Context, item *domain.Tag) error
@@ -28,6 +29,13 @@ func (m *TagRepositoryMock) FindByID(ctx context.Context, id string) (*domain.Ta
 func (m *TagRepositoryMock) Save(ctx context.Context, item *domain.Tag) error {
 	if m.SaveFunc != nil {
 		return m.SaveFunc(ctx, item)
+	}
+	return nil
+}
+
+func (m *TagRepositoryMock) SaveBatch(ctx context.Context, items []*domain.Tag) error {
+	if m.SaveBatchFunc != nil {
+		return m.SaveBatchFunc(ctx, items)
 	}
 	return nil
 }

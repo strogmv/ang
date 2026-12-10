@@ -3,6 +3,7 @@ package mock
 
 import (
 	"context"
+	"sync"
 
 	"github.com/example/blog/internal/port"
 )
@@ -12,6 +13,11 @@ type MockNotifications struct {
 	SendInvitationEmailCalls    []MockNotificationsSendInvitationEmailCall
 	SendPasswordResetEmailFunc  func(ctx context.Context, req port.SendPasswordResetEmailRequest) (port.SendPasswordResetEmailResponse, error)
 	SendPasswordResetEmailCalls []MockNotificationsSendPasswordResetEmailCall
+
+	// callsMu guards every <Method>Calls slice: a call appends under it and
+	// <Method>CallsSnapshot reads under it. The slices stay exported so a
+	// single-goroutine test can still read them directly.
+	callsMu sync.Mutex
 }
 
 var _ port.Notifications = (*MockNotifications)(nil)
@@ -26,7 +32,9 @@ type MockNotificationsSendInvitationEmailCall struct {
 }
 
 func (m *MockNotifications) SendInvitationEmail(ctx context.Context, req port.SendInvitationEmailRequest) (port.SendInvitationEmailResponse, error) {
+	m.callsMu.Lock()
 	m.SendInvitationEmailCalls = append(m.SendInvitationEmailCalls, MockNotificationsSendInvitationEmailCall{Ctx: ctx, Req: req})
+	m.callsMu.Unlock()
 	if m.SendInvitationEmailFunc != nil {
 		return m.SendInvitationEmailFunc(ctx, req)
 	}
@@ -35,17 +43,35 @@ func (m *MockNotifications) SendInvitationEmail(ctx context.Context, req port.Se
 	return ret0, ret1
 }
 
+// SendInvitationEmailCallsSnapshot returns a copy of the recorded SendInvitationEmail calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockNotifications) SendInvitationEmailCallsSnapshot() []MockNotificationsSendInvitationEmailCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockNotificationsSendInvitationEmailCall(nil), m.SendInvitationEmailCalls...)
+}
+
 type MockNotificationsSendPasswordResetEmailCall struct {
 	Ctx context.Context
 	Req port.SendPasswordResetEmailRequest
 }
 
 func (m *MockNotifications) SendPasswordResetEmail(ctx context.Context, req port.SendPasswordResetEmailRequest) (port.SendPasswordResetEmailResponse, error) {
+	m.callsMu.Lock()
 	m.SendPasswordResetEmailCalls = append(m.SendPasswordResetEmailCalls, MockNotificationsSendPasswordResetEmailCall{Ctx: ctx, Req: req})
+	m.callsMu.Unlock()
 	if m.SendPasswordResetEmailFunc != nil {
 		return m.SendPasswordResetEmailFunc(ctx, req)
 	}
 	var ret0 port.SendPasswordResetEmailResponse
 	var ret1 error
 	return ret0, ret1
+}
+
+// SendPasswordResetEmailCallsSnapshot returns a copy of the recorded SendPasswordResetEmail calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockNotifications) SendPasswordResetEmailCallsSnapshot() []MockNotificationsSendPasswordResetEmailCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockNotificationsSendPasswordResetEmailCall(nil), m.SendPasswordResetEmailCalls...)
 }

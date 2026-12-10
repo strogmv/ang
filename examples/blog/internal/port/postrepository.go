@@ -1,12 +1,16 @@
 package port
+
 //go:generate go run go.uber.org/mock/mockgen@latest -source=$GOFILE -destination=mocks/mock_$GOFILE -package=mocks
 import (
 	"context"
+
 	"github.com/example/blog/internal/domain"
 )
+
 // PostRepository defines storage operations for Post
 type PostRepository interface {
 	Save(ctx context.Context, entity *domain.Post) error
+	SaveBatch(ctx context.Context, entities []*domain.Post) error
 	FindByID(ctx context.Context, id string) (*domain.Post, error)
 	Delete(ctx context.Context, id string) error
 	Insert(ctx context.Context, entity *domain.Post) error

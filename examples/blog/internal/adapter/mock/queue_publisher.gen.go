@@ -3,6 +3,7 @@ package mock
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/example/blog/internal/port"
@@ -19,6 +20,11 @@ type MockQueuePublisher struct {
 	NackCalls       []MockQueuePublisherNackCall
 	PublishDLQFunc  func(ctx context.Context, subject string, payload []byte, reason string) error
 	PublishDLQCalls []MockQueuePublisherPublishDLQCall
+
+	// callsMu guards every <Method>Calls slice: a call appends under it and
+	// <Method>CallsSnapshot reads under it. The slices stay exported so a
+	// single-goroutine test can still read them directly.
+	callsMu sync.Mutex
 }
 
 var _ port.QueuePublisher = (*MockQueuePublisher)(nil)
@@ -34,12 +40,22 @@ type MockQueuePublisherEnqueueCall struct {
 }
 
 func (m *MockQueuePublisher) Enqueue(ctx context.Context, subject string, payload []byte) error {
+	m.callsMu.Lock()
 	m.EnqueueCalls = append(m.EnqueueCalls, MockQueuePublisherEnqueueCall{Ctx: ctx, Subject: subject, Payload: payload})
+	m.callsMu.Unlock()
 	if m.EnqueueFunc != nil {
 		return m.EnqueueFunc(ctx, subject, payload)
 	}
 	var ret0 error
 	return ret0
+}
+
+// EnqueueCallsSnapshot returns a copy of the recorded Enqueue calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockQueuePublisher) EnqueueCallsSnapshot() []MockQueuePublisherEnqueueCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockQueuePublisherEnqueueCall(nil), m.EnqueueCalls...)
 }
 
 type MockQueuePublisherDequeueCall struct {
@@ -49,7 +65,9 @@ type MockQueuePublisherDequeueCall struct {
 }
 
 func (m *MockQueuePublisher) Dequeue(ctx context.Context, subject string, timeout time.Duration) (string, []byte, error) {
+	m.callsMu.Lock()
 	m.DequeueCalls = append(m.DequeueCalls, MockQueuePublisherDequeueCall{Ctx: ctx, Subject: subject, Timeout: timeout})
+	m.callsMu.Unlock()
 	if m.DequeueFunc != nil {
 		return m.DequeueFunc(ctx, subject, timeout)
 	}
@@ -59,6 +77,14 @@ func (m *MockQueuePublisher) Dequeue(ctx context.Context, subject string, timeou
 	return ret0, ret1, ret2
 }
 
+// DequeueCallsSnapshot returns a copy of the recorded Dequeue calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockQueuePublisher) DequeueCallsSnapshot() []MockQueuePublisherDequeueCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockQueuePublisherDequeueCall(nil), m.DequeueCalls...)
+}
+
 type MockQueuePublisherAckCall struct {
 	Ctx       context.Context
 	Subject   string
@@ -66,12 +92,22 @@ type MockQueuePublisherAckCall struct {
 }
 
 func (m *MockQueuePublisher) Ack(ctx context.Context, subject string, messageID string) error {
+	m.callsMu.Lock()
 	m.AckCalls = append(m.AckCalls, MockQueuePublisherAckCall{Ctx: ctx, Subject: subject, MessageID: messageID})
+	m.callsMu.Unlock()
 	if m.AckFunc != nil {
 		return m.AckFunc(ctx, subject, messageID)
 	}
 	var ret0 error
 	return ret0
+}
+
+// AckCallsSnapshot returns a copy of the recorded Ack calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockQueuePublisher) AckCallsSnapshot() []MockQueuePublisherAckCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockQueuePublisherAckCall(nil), m.AckCalls...)
 }
 
 type MockQueuePublisherNackCall struct {
@@ -82,12 +118,22 @@ type MockQueuePublisherNackCall struct {
 }
 
 func (m *MockQueuePublisher) Nack(ctx context.Context, subject string, messageID string, reason string) error {
+	m.callsMu.Lock()
 	m.NackCalls = append(m.NackCalls, MockQueuePublisherNackCall{Ctx: ctx, Subject: subject, MessageID: messageID, Reason: reason})
+	m.callsMu.Unlock()
 	if m.NackFunc != nil {
 		return m.NackFunc(ctx, subject, messageID, reason)
 	}
 	var ret0 error
 	return ret0
+}
+
+// NackCallsSnapshot returns a copy of the recorded Nack calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockQueuePublisher) NackCallsSnapshot() []MockQueuePublisherNackCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockQueuePublisherNackCall(nil), m.NackCalls...)
 }
 
 type MockQueuePublisherPublishDLQCall struct {
@@ -98,10 +144,20 @@ type MockQueuePublisherPublishDLQCall struct {
 }
 
 func (m *MockQueuePublisher) PublishDLQ(ctx context.Context, subject string, payload []byte, reason string) error {
+	m.callsMu.Lock()
 	m.PublishDLQCalls = append(m.PublishDLQCalls, MockQueuePublisherPublishDLQCall{Ctx: ctx, Subject: subject, Payload: payload, Reason: reason})
+	m.callsMu.Unlock()
 	if m.PublishDLQFunc != nil {
 		return m.PublishDLQFunc(ctx, subject, payload, reason)
 	}
 	var ret0 error
 	return ret0
+}
+
+// PublishDLQCallsSnapshot returns a copy of the recorded PublishDLQ calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockQueuePublisher) PublishDLQCallsSnapshot() []MockQueuePublisherPublishDLQCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockQueuePublisherPublishDLQCall(nil), m.PublishDLQCalls...)
 }

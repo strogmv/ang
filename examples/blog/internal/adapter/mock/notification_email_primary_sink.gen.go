@@ -3,6 +3,7 @@ package mock
 
 import (
 	"context"
+	"sync"
 
 	"github.com/example/blog/internal/port"
 )
@@ -10,6 +11,11 @@ import (
 type MockNotificationEmailPrimarySink struct {
 	SendFunc  func(ctx context.Context, msg port.NotificationMessage) error
 	SendCalls []MockNotificationEmailPrimarySinkSendCall
+
+	// callsMu guards every <Method>Calls slice: a call appends under it and
+	// <Method>CallsSnapshot reads under it. The slices stay exported so a
+	// single-goroutine test can still read them directly.
+	callsMu sync.Mutex
 }
 
 var _ port.NotificationEmailPrimarySink = (*MockNotificationEmailPrimarySink)(nil)
@@ -24,10 +30,20 @@ type MockNotificationEmailPrimarySinkSendCall struct {
 }
 
 func (m *MockNotificationEmailPrimarySink) Send(ctx context.Context, msg port.NotificationMessage) error {
+	m.callsMu.Lock()
 	m.SendCalls = append(m.SendCalls, MockNotificationEmailPrimarySinkSendCall{Ctx: ctx, Msg: msg})
+	m.callsMu.Unlock()
 	if m.SendFunc != nil {
 		return m.SendFunc(ctx, msg)
 	}
 	var ret0 error
 	return ret0
+}
+
+// SendCallsSnapshot returns a copy of the recorded Send calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockNotificationEmailPrimarySink) SendCallsSnapshot() []MockNotificationEmailPrimarySinkSendCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockNotificationEmailPrimarySinkSendCall(nil), m.SendCalls...)
 }

@@ -4,7 +4,7 @@ import type { LoaderFunctionArgs } from 'react-router';
 import * as Options from '../query-options';
 import type * as Types from '../types';
 export const prefetchPostsList = (queryClient: QueryClient, filters?: Types.ListPostsRequest) =>
-  queryClient.prefetchQuery(Options.endpointQueryOptions.listPosts(filters ?? {} as Types.ListPostsRequest));
+  queryClient.prefetchQuery(Options.listPostsEndpointQueryOptions(filters ?? {} as Types.ListPostsRequest));
 
 export const createPostsListLoader = (queryClient: QueryClient) =>
   async ({ request }: LoaderFunctionArgs) => {
@@ -14,7 +14,7 @@ export const createPostsListLoader = (queryClient: QueryClient) =>
     return null;
   };
 export const prefetchPostsDetail = (queryClient: QueryClient, slug: string) =>
-  queryClient.prefetchQuery(Options.endpointQueryOptions.getPost({ slug } as Types.GetPostRequest));
+  queryClient.prefetchQuery(Options.getPostEndpointQueryOptions({ slug } as Types.GetPostRequest));
 
 export const createPostsDetailLoader = (queryClient: QueryClient) =>
   async ({ params }: LoaderFunctionArgs) => {
@@ -26,7 +26,7 @@ export const createPostsDetailLoader = (queryClient: QueryClient) =>
     return null;
   };
 export const prefetchTagsList = (queryClient: QueryClient, filters?: Types.ListTagsRequest) =>
-  queryClient.prefetchQuery(Options.endpointQueryOptions.listTags(filters ?? {} as Types.ListTagsRequest));
+  queryClient.prefetchQuery(Options.listTagsEndpointQueryOptions(filters ?? {}));
 
 export const createTagsListLoader = (queryClient: QueryClient) =>
   async ({ request }: LoaderFunctionArgs) => {

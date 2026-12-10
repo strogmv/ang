@@ -3,6 +3,7 @@ package mock
 
 import (
 	"context"
+	"sync"
 
 	"github.com/example/blog/internal/domain"
 	"github.com/example/blog/internal/port"
@@ -37,6 +38,11 @@ type MockPublisher struct {
 	WaitCalls                    []MockPublisherWaitCall
 	SubscribeFunc                func(ctx context.Context, name string, match string, handler func(arg1 context.Context, arg2 any)) error
 	SubscribeCalls               []MockPublisherSubscribeCall
+
+	// callsMu guards every <Method>Calls slice: a call appends under it and
+	// <Method>CallsSnapshot reads under it. The slices stay exported so a
+	// single-goroutine test can still read them directly.
+	callsMu sync.Mutex
 }
 
 var _ port.Publisher = (*MockPublisher)(nil)
@@ -51,12 +57,22 @@ type MockPublisherPublishCommentCreatedCall struct {
 }
 
 func (m *MockPublisher) PublishCommentCreated(ctx context.Context, event domain.CommentCreated) error {
+	m.callsMu.Lock()
 	m.PublishCommentCreatedCalls = append(m.PublishCommentCreatedCalls, MockPublisherPublishCommentCreatedCall{Ctx: ctx, Event: event})
+	m.callsMu.Unlock()
 	if m.PublishCommentCreatedFunc != nil {
 		return m.PublishCommentCreatedFunc(ctx, event)
 	}
 	var ret0 error
 	return ret0
+}
+
+// PublishCommentCreatedCallsSnapshot returns a copy of the recorded PublishCommentCreated calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockPublisher) PublishCommentCreatedCallsSnapshot() []MockPublisherPublishCommentCreatedCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockPublisherPublishCommentCreatedCall(nil), m.PublishCommentCreatedCalls...)
 }
 
 type MockPublisherBroadcastCommentCreatedCall struct {
@@ -65,12 +81,22 @@ type MockPublisherBroadcastCommentCreatedCall struct {
 }
 
 func (m *MockPublisher) BroadcastCommentCreated(ctx context.Context, event domain.CommentCreated) error {
+	m.callsMu.Lock()
 	m.BroadcastCommentCreatedCalls = append(m.BroadcastCommentCreatedCalls, MockPublisherBroadcastCommentCreatedCall{Ctx: ctx, Event: event})
+	m.callsMu.Unlock()
 	if m.BroadcastCommentCreatedFunc != nil {
 		return m.BroadcastCommentCreatedFunc(ctx, event)
 	}
 	var ret0 error
 	return ret0
+}
+
+// BroadcastCommentCreatedCallsSnapshot returns a copy of the recorded BroadcastCommentCreated calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockPublisher) BroadcastCommentCreatedCallsSnapshot() []MockPublisherBroadcastCommentCreatedCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockPublisherBroadcastCommentCreatedCall(nil), m.BroadcastCommentCreatedCalls...)
 }
 
 type MockPublisherPublishPostCreatedCall struct {
@@ -79,12 +105,22 @@ type MockPublisherPublishPostCreatedCall struct {
 }
 
 func (m *MockPublisher) PublishPostCreated(ctx context.Context, event domain.PostCreated) error {
+	m.callsMu.Lock()
 	m.PublishPostCreatedCalls = append(m.PublishPostCreatedCalls, MockPublisherPublishPostCreatedCall{Ctx: ctx, Event: event})
+	m.callsMu.Unlock()
 	if m.PublishPostCreatedFunc != nil {
 		return m.PublishPostCreatedFunc(ctx, event)
 	}
 	var ret0 error
 	return ret0
+}
+
+// PublishPostCreatedCallsSnapshot returns a copy of the recorded PublishPostCreated calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockPublisher) PublishPostCreatedCallsSnapshot() []MockPublisherPublishPostCreatedCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockPublisherPublishPostCreatedCall(nil), m.PublishPostCreatedCalls...)
 }
 
 type MockPublisherBroadcastPostCreatedCall struct {
@@ -93,12 +129,22 @@ type MockPublisherBroadcastPostCreatedCall struct {
 }
 
 func (m *MockPublisher) BroadcastPostCreated(ctx context.Context, event domain.PostCreated) error {
+	m.callsMu.Lock()
 	m.BroadcastPostCreatedCalls = append(m.BroadcastPostCreatedCalls, MockPublisherBroadcastPostCreatedCall{Ctx: ctx, Event: event})
+	m.callsMu.Unlock()
 	if m.BroadcastPostCreatedFunc != nil {
 		return m.BroadcastPostCreatedFunc(ctx, event)
 	}
 	var ret0 error
 	return ret0
+}
+
+// BroadcastPostCreatedCallsSnapshot returns a copy of the recorded BroadcastPostCreated calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockPublisher) BroadcastPostCreatedCallsSnapshot() []MockPublisherBroadcastPostCreatedCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockPublisherBroadcastPostCreatedCall(nil), m.BroadcastPostCreatedCalls...)
 }
 
 type MockPublisherPublishPostPublishedCall struct {
@@ -107,12 +153,22 @@ type MockPublisherPublishPostPublishedCall struct {
 }
 
 func (m *MockPublisher) PublishPostPublished(ctx context.Context, event domain.PostPublished) error {
+	m.callsMu.Lock()
 	m.PublishPostPublishedCalls = append(m.PublishPostPublishedCalls, MockPublisherPublishPostPublishedCall{Ctx: ctx, Event: event})
+	m.callsMu.Unlock()
 	if m.PublishPostPublishedFunc != nil {
 		return m.PublishPostPublishedFunc(ctx, event)
 	}
 	var ret0 error
 	return ret0
+}
+
+// PublishPostPublishedCallsSnapshot returns a copy of the recorded PublishPostPublished calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockPublisher) PublishPostPublishedCallsSnapshot() []MockPublisherPublishPostPublishedCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockPublisherPublishPostPublishedCall(nil), m.PublishPostPublishedCalls...)
 }
 
 type MockPublisherBroadcastPostPublishedCall struct {
@@ -121,12 +177,22 @@ type MockPublisherBroadcastPostPublishedCall struct {
 }
 
 func (m *MockPublisher) BroadcastPostPublished(ctx context.Context, event domain.PostPublished) error {
+	m.callsMu.Lock()
 	m.BroadcastPostPublishedCalls = append(m.BroadcastPostPublishedCalls, MockPublisherBroadcastPostPublishedCall{Ctx: ctx, Event: event})
+	m.callsMu.Unlock()
 	if m.BroadcastPostPublishedFunc != nil {
 		return m.BroadcastPostPublishedFunc(ctx, event)
 	}
 	var ret0 error
 	return ret0
+}
+
+// BroadcastPostPublishedCallsSnapshot returns a copy of the recorded BroadcastPostPublished calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockPublisher) BroadcastPostPublishedCallsSnapshot() []MockPublisherBroadcastPostPublishedCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockPublisherBroadcastPostPublishedCall(nil), m.BroadcastPostPublishedCalls...)
 }
 
 type MockPublisherPublishPostUpdatedCall struct {
@@ -135,12 +201,22 @@ type MockPublisherPublishPostUpdatedCall struct {
 }
 
 func (m *MockPublisher) PublishPostUpdated(ctx context.Context, event domain.PostUpdated) error {
+	m.callsMu.Lock()
 	m.PublishPostUpdatedCalls = append(m.PublishPostUpdatedCalls, MockPublisherPublishPostUpdatedCall{Ctx: ctx, Event: event})
+	m.callsMu.Unlock()
 	if m.PublishPostUpdatedFunc != nil {
 		return m.PublishPostUpdatedFunc(ctx, event)
 	}
 	var ret0 error
 	return ret0
+}
+
+// PublishPostUpdatedCallsSnapshot returns a copy of the recorded PublishPostUpdated calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockPublisher) PublishPostUpdatedCallsSnapshot() []MockPublisherPublishPostUpdatedCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockPublisherPublishPostUpdatedCall(nil), m.PublishPostUpdatedCalls...)
 }
 
 type MockPublisherBroadcastPostUpdatedCall struct {
@@ -149,12 +225,22 @@ type MockPublisherBroadcastPostUpdatedCall struct {
 }
 
 func (m *MockPublisher) BroadcastPostUpdated(ctx context.Context, event domain.PostUpdated) error {
+	m.callsMu.Lock()
 	m.BroadcastPostUpdatedCalls = append(m.BroadcastPostUpdatedCalls, MockPublisherBroadcastPostUpdatedCall{Ctx: ctx, Event: event})
+	m.callsMu.Unlock()
 	if m.BroadcastPostUpdatedFunc != nil {
 		return m.BroadcastPostUpdatedFunc(ctx, event)
 	}
 	var ret0 error
 	return ret0
+}
+
+// BroadcastPostUpdatedCallsSnapshot returns a copy of the recorded BroadcastPostUpdated calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockPublisher) BroadcastPostUpdatedCallsSnapshot() []MockPublisherBroadcastPostUpdatedCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockPublisherBroadcastPostUpdatedCall(nil), m.BroadcastPostUpdatedCalls...)
 }
 
 type MockPublisherPublishUserLoggedInCall struct {
@@ -163,12 +249,22 @@ type MockPublisherPublishUserLoggedInCall struct {
 }
 
 func (m *MockPublisher) PublishUserLoggedIn(ctx context.Context, event domain.UserLoggedIn) error {
+	m.callsMu.Lock()
 	m.PublishUserLoggedInCalls = append(m.PublishUserLoggedInCalls, MockPublisherPublishUserLoggedInCall{Ctx: ctx, Event: event})
+	m.callsMu.Unlock()
 	if m.PublishUserLoggedInFunc != nil {
 		return m.PublishUserLoggedInFunc(ctx, event)
 	}
 	var ret0 error
 	return ret0
+}
+
+// PublishUserLoggedInCallsSnapshot returns a copy of the recorded PublishUserLoggedIn calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockPublisher) PublishUserLoggedInCallsSnapshot() []MockPublisherPublishUserLoggedInCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockPublisherPublishUserLoggedInCall(nil), m.PublishUserLoggedInCalls...)
 }
 
 type MockPublisherBroadcastUserLoggedInCall struct {
@@ -177,12 +273,22 @@ type MockPublisherBroadcastUserLoggedInCall struct {
 }
 
 func (m *MockPublisher) BroadcastUserLoggedIn(ctx context.Context, event domain.UserLoggedIn) error {
+	m.callsMu.Lock()
 	m.BroadcastUserLoggedInCalls = append(m.BroadcastUserLoggedInCalls, MockPublisherBroadcastUserLoggedInCall{Ctx: ctx, Event: event})
+	m.callsMu.Unlock()
 	if m.BroadcastUserLoggedInFunc != nil {
 		return m.BroadcastUserLoggedInFunc(ctx, event)
 	}
 	var ret0 error
 	return ret0
+}
+
+// BroadcastUserLoggedInCallsSnapshot returns a copy of the recorded BroadcastUserLoggedIn calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockPublisher) BroadcastUserLoggedInCallsSnapshot() []MockPublisherBroadcastUserLoggedInCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockPublisherBroadcastUserLoggedInCall(nil), m.BroadcastUserLoggedInCalls...)
 }
 
 type MockPublisherPublishUserRegisteredCall struct {
@@ -191,12 +297,22 @@ type MockPublisherPublishUserRegisteredCall struct {
 }
 
 func (m *MockPublisher) PublishUserRegistered(ctx context.Context, event domain.UserRegistered) error {
+	m.callsMu.Lock()
 	m.PublishUserRegisteredCalls = append(m.PublishUserRegisteredCalls, MockPublisherPublishUserRegisteredCall{Ctx: ctx, Event: event})
+	m.callsMu.Unlock()
 	if m.PublishUserRegisteredFunc != nil {
 		return m.PublishUserRegisteredFunc(ctx, event)
 	}
 	var ret0 error
 	return ret0
+}
+
+// PublishUserRegisteredCallsSnapshot returns a copy of the recorded PublishUserRegistered calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockPublisher) PublishUserRegisteredCallsSnapshot() []MockPublisherPublishUserRegisteredCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockPublisherPublishUserRegisteredCall(nil), m.PublishUserRegisteredCalls...)
 }
 
 type MockPublisherBroadcastUserRegisteredCall struct {
@@ -205,12 +321,22 @@ type MockPublisherBroadcastUserRegisteredCall struct {
 }
 
 func (m *MockPublisher) BroadcastUserRegistered(ctx context.Context, event domain.UserRegistered) error {
+	m.callsMu.Lock()
 	m.BroadcastUserRegisteredCalls = append(m.BroadcastUserRegisteredCalls, MockPublisherBroadcastUserRegisteredCall{Ctx: ctx, Event: event})
+	m.callsMu.Unlock()
 	if m.BroadcastUserRegisteredFunc != nil {
 		return m.BroadcastUserRegisteredFunc(ctx, event)
 	}
 	var ret0 error
 	return ret0
+}
+
+// BroadcastUserRegisteredCallsSnapshot returns a copy of the recorded BroadcastUserRegistered calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockPublisher) BroadcastUserRegisteredCallsSnapshot() []MockPublisherBroadcastUserRegisteredCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockPublisherBroadcastUserRegisteredCall(nil), m.BroadcastUserRegisteredCalls...)
 }
 
 type MockPublisherWaitCall struct {
@@ -220,13 +346,23 @@ type MockPublisherWaitCall struct {
 }
 
 func (m *MockPublisher) Wait(ctx context.Context, name string, match string) (any, error) {
+	m.callsMu.Lock()
 	m.WaitCalls = append(m.WaitCalls, MockPublisherWaitCall{Ctx: ctx, Name: name, Match: match})
+	m.callsMu.Unlock()
 	if m.WaitFunc != nil {
 		return m.WaitFunc(ctx, name, match)
 	}
 	var ret0 any
 	var ret1 error
 	return ret0, ret1
+}
+
+// WaitCallsSnapshot returns a copy of the recorded Wait calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockPublisher) WaitCallsSnapshot() []MockPublisherWaitCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockPublisherWaitCall(nil), m.WaitCalls...)
 }
 
 type MockPublisherSubscribeCall struct {
@@ -237,10 +373,20 @@ type MockPublisherSubscribeCall struct {
 }
 
 func (m *MockPublisher) Subscribe(ctx context.Context, name string, match string, handler func(arg1 context.Context, arg2 any)) error {
+	m.callsMu.Lock()
 	m.SubscribeCalls = append(m.SubscribeCalls, MockPublisherSubscribeCall{Ctx: ctx, Name: name, Match: match, Handler: handler})
+	m.callsMu.Unlock()
 	if m.SubscribeFunc != nil {
 		return m.SubscribeFunc(ctx, name, match, handler)
 	}
 	var ret0 error
 	return ret0
+}
+
+// SubscribeCallsSnapshot returns a copy of the recorded Subscribe calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockPublisher) SubscribeCallsSnapshot() []MockPublisherSubscribeCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockPublisherSubscribeCall(nil), m.SubscribeCalls...)
 }

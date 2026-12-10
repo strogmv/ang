@@ -3,6 +3,7 @@ package mock
 
 import (
 	"context"
+	"sync"
 
 	"github.com/example/blog/internal/port"
 )
@@ -12,6 +13,11 @@ type MockAssistant struct {
 	ChatWithAssistantCalls      []MockAssistantChatWithAssistantCall
 	LookupPostForAssistantFunc  func(ctx context.Context, req port.LookupPostForAssistantRequest) (port.LookupPostForAssistantResponse, error)
 	LookupPostForAssistantCalls []MockAssistantLookupPostForAssistantCall
+
+	// callsMu guards every <Method>Calls slice: a call appends under it and
+	// <Method>CallsSnapshot reads under it. The slices stay exported so a
+	// single-goroutine test can still read them directly.
+	callsMu sync.Mutex
 }
 
 var _ port.Assistant = (*MockAssistant)(nil)
@@ -26,7 +32,9 @@ type MockAssistantChatWithAssistantCall struct {
 }
 
 func (m *MockAssistant) ChatWithAssistant(ctx context.Context, req port.ChatWithAssistantRequest) (port.ChatWithAssistantResponse, error) {
+	m.callsMu.Lock()
 	m.ChatWithAssistantCalls = append(m.ChatWithAssistantCalls, MockAssistantChatWithAssistantCall{Ctx: ctx, Req: req})
+	m.callsMu.Unlock()
 	if m.ChatWithAssistantFunc != nil {
 		return m.ChatWithAssistantFunc(ctx, req)
 	}
@@ -35,17 +43,35 @@ func (m *MockAssistant) ChatWithAssistant(ctx context.Context, req port.ChatWith
 	return ret0, ret1
 }
 
+// ChatWithAssistantCallsSnapshot returns a copy of the recorded ChatWithAssistant calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockAssistant) ChatWithAssistantCallsSnapshot() []MockAssistantChatWithAssistantCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockAssistantChatWithAssistantCall(nil), m.ChatWithAssistantCalls...)
+}
+
 type MockAssistantLookupPostForAssistantCall struct {
 	Ctx context.Context
 	Req port.LookupPostForAssistantRequest
 }
 
 func (m *MockAssistant) LookupPostForAssistant(ctx context.Context, req port.LookupPostForAssistantRequest) (port.LookupPostForAssistantResponse, error) {
+	m.callsMu.Lock()
 	m.LookupPostForAssistantCalls = append(m.LookupPostForAssistantCalls, MockAssistantLookupPostForAssistantCall{Ctx: ctx, Req: req})
+	m.callsMu.Unlock()
 	if m.LookupPostForAssistantFunc != nil {
 		return m.LookupPostForAssistantFunc(ctx, req)
 	}
 	var ret0 port.LookupPostForAssistantResponse
 	var ret1 error
 	return ret0, ret1
+}
+
+// LookupPostForAssistantCallsSnapshot returns a copy of the recorded LookupPostForAssistant calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockAssistant) LookupPostForAssistantCallsSnapshot() []MockAssistantLookupPostForAssistantCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockAssistantLookupPostForAssistantCall(nil), m.LookupPostForAssistantCalls...)
 }

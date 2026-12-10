@@ -3,6 +3,7 @@ package mock
 
 import (
 	"context"
+	"sync"
 
 	"github.com/example/blog/internal/port"
 )
@@ -14,6 +15,11 @@ type MockOutboxRepository struct {
 	ListPendingCalls   []MockOutboxRepositoryListPendingCall
 	MarkProcessedFunc  func(ctx context.Context, id string) error
 	MarkProcessedCalls []MockOutboxRepositoryMarkProcessedCall
+
+	// callsMu guards every <Method>Calls slice: a call appends under it and
+	// <Method>CallsSnapshot reads under it. The slices stay exported so a
+	// single-goroutine test can still read them directly.
+	callsMu sync.Mutex
 }
 
 var _ port.OutboxRepository = (*MockOutboxRepository)(nil)
@@ -30,12 +36,22 @@ type MockOutboxRepositorySaveEventCall struct {
 }
 
 func (m *MockOutboxRepository) SaveEvent(ctx context.Context, id string, topic string, payload []byte) error {
+	m.callsMu.Lock()
 	m.SaveEventCalls = append(m.SaveEventCalls, MockOutboxRepositorySaveEventCall{Ctx: ctx, ID: id, Topic: topic, Payload: payload})
+	m.callsMu.Unlock()
 	if m.SaveEventFunc != nil {
 		return m.SaveEventFunc(ctx, id, topic, payload)
 	}
 	var ret0 error
 	return ret0
+}
+
+// SaveEventCallsSnapshot returns a copy of the recorded SaveEvent calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockOutboxRepository) SaveEventCallsSnapshot() []MockOutboxRepositorySaveEventCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockOutboxRepositorySaveEventCall(nil), m.SaveEventCalls...)
 }
 
 type MockOutboxRepositoryListPendingCall struct {
@@ -44,7 +60,9 @@ type MockOutboxRepositoryListPendingCall struct {
 }
 
 func (m *MockOutboxRepository) ListPending(ctx context.Context, limit int) ([]port.OutboxMessage, error) {
+	m.callsMu.Lock()
 	m.ListPendingCalls = append(m.ListPendingCalls, MockOutboxRepositoryListPendingCall{Ctx: ctx, Limit: limit})
+	m.callsMu.Unlock()
 	if m.ListPendingFunc != nil {
 		return m.ListPendingFunc(ctx, limit)
 	}
@@ -53,16 +71,34 @@ func (m *MockOutboxRepository) ListPending(ctx context.Context, limit int) ([]po
 	return ret0, ret1
 }
 
+// ListPendingCallsSnapshot returns a copy of the recorded ListPending calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockOutboxRepository) ListPendingCallsSnapshot() []MockOutboxRepositoryListPendingCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockOutboxRepositoryListPendingCall(nil), m.ListPendingCalls...)
+}
+
 type MockOutboxRepositoryMarkProcessedCall struct {
 	Ctx context.Context
 	ID  string
 }
 
 func (m *MockOutboxRepository) MarkProcessed(ctx context.Context, id string) error {
+	m.callsMu.Lock()
 	m.MarkProcessedCalls = append(m.MarkProcessedCalls, MockOutboxRepositoryMarkProcessedCall{Ctx: ctx, ID: id})
+	m.callsMu.Unlock()
 	if m.MarkProcessedFunc != nil {
 		return m.MarkProcessedFunc(ctx, id)
 	}
 	var ret0 error
 	return ret0
+}
+
+// MarkProcessedCallsSnapshot returns a copy of the recorded MarkProcessed calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockOutboxRepository) MarkProcessedCallsSnapshot() []MockOutboxRepositoryMarkProcessedCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockOutboxRepositoryMarkProcessedCall(nil), m.MarkProcessedCalls...)
 }

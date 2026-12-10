@@ -19,13 +19,14 @@ spec:
           image: server:latest
           imagePullPolicy: IfNotPresent
           ports:
-            - containerPort: 8080
+            - name: http
+              containerPort: 8080
           envFrom:
             - configMapRef:
                 name: server-config
           livenessProbe:
             httpGet:
-              path: /metrics
+              path: /health
               port: 8080
             initialDelaySeconds: 5
             periodSeconds: 10

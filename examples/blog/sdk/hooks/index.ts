@@ -16,10 +16,9 @@ import * as Types from '../types';
 import * as QueryOptions from '../query-options';
 import * as LegacyQueries from '../queries';
 import * as api from '../endpoints';
-import { endpointMeta } from '../endpoints/meta';
 import { appWsClient, useWebsocketSubscription, useAutoInvalidation, useAppWebsocketSubscription } from './websocket-hooks';
 import { WebSocketClient, getWebSocketBaseUrl } from '../websocket';
-import { queryKeys } from '../query-keys';
+import * as Keys from '../query-keys';
 import { useAuthStore } from '../auth-store';
 import { useEffect, useRef, useLayoutEffect } from 'react';
 
@@ -44,12 +43,13 @@ type AuthMutationPayload = {
   refreshToken?: string;
 };
 
+// Each mutation hook carries its own targets, so a page holds the invalidation
+// rules of the hooks it uses and not the metadata of every operation.
 const invalidateGeneratedTargets = (
   queryClient: ReturnType<typeof useQueryClient>,
-  mutationName: string,
+  targets: readonly MutationInvalidateTarget[],
   variables: Record<string, unknown>,
 ) => {
-  const targets = (endpointMeta as Record<string, { invalidateTargets?: MutationInvalidateTarget[] }>)[mutationName]?.invalidateTargets || [];
   for (const target of targets) {
     const storeName = String(target.store || '').toLowerCase();
     const serviceName = String(target.service || '');
@@ -118,7 +118,7 @@ export const useLogin = (options?: UseMutationOptions<Types.LoginResponse, Error
 export const useGetProfile = (params?: Types.GetProfileRequest, options?: Omit<UseQueryOptions<Types.GetProfileResponse, Error, Types.GetProfileResponse, readonly unknown[]>, 'queryKey' | 'queryFn'>) => {
   const hasRequiredParams =true;
   return useQuery<Types.GetProfileResponse, Error>({
-    ...QueryOptions.endpointQueryOptions.getProfile((params ?? {}) as Types.GetProfileRequest),
+    ...QueryOptions.getProfileEndpointQueryOptions((params ?? {}) as Types.GetProfileRequest),
     ...options,
     enabled: hasRequiredParams && (options?.enabled ?? true),
   });
@@ -132,7 +132,7 @@ export const useGetProfileSuspense = (
   >,
 ) => {
   const hasRequiredParams =true;
-  const baseOptions = QueryOptions.endpointQueryOptions.getProfile((params ?? {}) as Types.GetProfileRequest);
+  const baseOptions = QueryOptions.getProfileEndpointQueryOptions((params ?? {}) as Types.GetProfileRequest);
   if (!hasRequiredParams) {
     throw missingRequiredParamsError('useGetProfileSuspense');
   }
@@ -154,7 +154,7 @@ export const useUpdateProfile = (options?: UseMutationOptions<Types.UpdateProfil
         const id = _v['id'] ?? _v['profileId'];
         // Detail Update
         if (!id) return;
-        const queryKey = queryKeys.endpoint.Auth.GetProfile(variables as Types.GetProfileRequest);
+        const queryKey = Keys.getProfileQueryKey(variables as Types.GetProfileRequest);
         await queryClient.cancelQueries({ queryKey });
         const previousData = queryClient.getQueryData(queryKey);
         queryClient.setQueryData(queryKey, (old: unknown) => {
@@ -171,7 +171,7 @@ export const useUpdateProfile = (options?: UseMutationOptions<Types.UpdateProfil
         if (context?.queryKey) {
             queryClient.invalidateQueries({ queryKey: context.queryKey });
         }
-        invalidateGeneratedTargets(queryClient, 'updateProfile', (_variables ?? {}) as Record<string, unknown>);
+        invalidateGeneratedTargets(queryClient, [{ store: 'auth', mode: 'list' }], (_variables ?? {}) as Record<string, unknown>);
     },
     ...options,
   });
@@ -193,7 +193,7 @@ export const useDeleteComment = (options?: UseMutationOptions<Types.DeleteCommen
       return api.deleteComment(variables);
     },
     onSettled: (_data: unknown, _error: Error | null, _variables: Types.DeleteCommentRequest) => {
-        invalidateGeneratedTargets(queryClient, 'deleteComment', (_variables ?? {}) as Record<string, unknown>);
+        invalidateGeneratedTargets(queryClient, [{ store: 'comment', mode: 'list' }, { store: 'comment', service: 'Blog', rpc: 'ListComments', scopeParam: 'postID', mode: 'detail' }], (_variables ?? {}) as Record<string, unknown>);
     },
     ...options,
   });
@@ -206,7 +206,7 @@ export const useUpdateComment = (options?: UseMutationOptions<Types.UpdateCommen
       return api.updateComment(variables);
     },
     onSettled: (_data: unknown, _error: Error | null, _variables: Types.UpdateCommentRequest) => {
-        invalidateGeneratedTargets(queryClient, 'updateComment', (_variables ?? {}) as Record<string, unknown>);
+        invalidateGeneratedTargets(queryClient, [{ store: 'comment', mode: 'list' }, { store: 'comment', service: 'Blog', rpc: 'ListComments', scopeParam: 'postID', mode: 'detail' }], (_variables ?? {}) as Record<string, unknown>);
     },
     ...options,
   });
@@ -214,7 +214,7 @@ export const useUpdateComment = (options?: UseMutationOptions<Types.UpdateCommen
 export const useListMyPosts = (params?: Types.ListMyPostsRequest, options?: Omit<UseQueryOptions<Types.ListMyPostsResponse, Error, Types.ListMyPostsResponse, readonly unknown[]>, 'queryKey' | 'queryFn'>) => {
   const hasRequiredParams =true;
   return useQuery<Types.ListMyPostsResponse, Error>({
-    ...QueryOptions.endpointQueryOptions.listMyPosts((params ?? {}) as Types.ListMyPostsRequest),
+    ...QueryOptions.listMyPostsEndpointQueryOptions((params ?? {}) as Types.ListMyPostsRequest),
     ...options,
     enabled: hasRequiredParams && (options?.enabled ?? true),
   });
@@ -228,7 +228,7 @@ export const useListMyPostsSuspense = (
   >,
 ) => {
   const hasRequiredParams =true;
-  const baseOptions = QueryOptions.endpointQueryOptions.listMyPosts((params ?? {}) as Types.ListMyPostsRequest);
+  const baseOptions = QueryOptions.listMyPostsEndpointQueryOptions((params ?? {}) as Types.ListMyPostsRequest);
   if (!hasRequiredParams) {
     throw missingRequiredParamsError('useListMyPostsSuspense');
   }
@@ -271,7 +271,7 @@ export const useInfiniteListMyPostsSuspense = (
 export const useListPosts = (params?: Types.ListPostsRequest, options?: Omit<UseQueryOptions<Types.ListPostsResponse, Error, Types.ListPostsResponse, readonly unknown[]>, 'queryKey' | 'queryFn'>) => {
   const hasRequiredParams =true;
   return useQuery<Types.ListPostsResponse, Error>({
-    ...QueryOptions.endpointQueryOptions.listPosts((params ?? {}) as Types.ListPostsRequest),
+    ...QueryOptions.listPostsEndpointQueryOptions((params ?? {}) as Types.ListPostsRequest),
     ...options,
     enabled: hasRequiredParams && (options?.enabled ?? true),
   });
@@ -285,7 +285,7 @@ export const useListPostsSuspense = (
   >,
 ) => {
   const hasRequiredParams =true;
-  const baseOptions = QueryOptions.endpointQueryOptions.listPosts((params ?? {}) as Types.ListPostsRequest);
+  const baseOptions = QueryOptions.listPostsEndpointQueryOptions((params ?? {}) as Types.ListPostsRequest);
   if (!hasRequiredParams) {
     throw missingRequiredParamsError('useListPostsSuspense');
   }
@@ -333,7 +333,7 @@ export const useCreatePost = (options?: UseMutationOptions<Types.CreatePostRespo
       return api.createPost(variables);
     },
     onSettled: (_data: unknown, _error: Error | null, _variables: Types.CreatePostRequest) => {
-        invalidateGeneratedTargets(queryClient, 'createPost', (_variables ?? {}) as Record<string, unknown>);
+        invalidateGeneratedTargets(queryClient, [{ store: 'post', service: 'Blog', rpc: 'ListPosts', mode: 'list' }, { store: 'post', mode: 'list' }], (_variables ?? {}) as Record<string, unknown>);
     },
     ...options,
   });
@@ -346,7 +346,7 @@ export const useDeletePost = (options?: UseMutationOptions<Types.DeletePostRespo
       return api.deletePost(variables);
     },
     onSettled: (_data: unknown, _error: Error | null, _variables: Types.DeletePostRequest) => {
-        invalidateGeneratedTargets(queryClient, 'deletePost', (_variables ?? {}) as Record<string, unknown>);
+        invalidateGeneratedTargets(queryClient, [{ store: 'post', service: 'Blog', rpc: 'ListPosts', mode: 'list' }, { store: 'post', mode: 'list' }], (_variables ?? {}) as Record<string, unknown>);
     },
     ...options,
   });
@@ -364,7 +364,7 @@ export const useUpdatePost = (options?: UseMutationOptions<Types.UpdatePostRespo
         const id = _v['id'] ?? _v['postId'];
         // Detail Update
         if (!id) return;
-        const queryKey = queryKeys.endpoint.Blog.GetPost(variables as Types.GetPostRequest);
+        const queryKey = Keys.getPostQueryKey(variables as Types.GetPostRequest);
         await queryClient.cancelQueries({ queryKey });
         const previousData = queryClient.getQueryData(queryKey);
         queryClient.setQueryData(queryKey, (old: unknown) => {
@@ -381,7 +381,7 @@ export const useUpdatePost = (options?: UseMutationOptions<Types.UpdatePostRespo
         if (context?.queryKey) {
             queryClient.invalidateQueries({ queryKey: context.queryKey });
         }
-        invalidateGeneratedTargets(queryClient, 'updatePost', (_variables ?? {}) as Record<string, unknown>);
+        invalidateGeneratedTargets(queryClient, [{ store: 'post', service: 'Blog', rpc: 'ListPosts', mode: 'list' }, { store: 'post', mode: 'list' }], (_variables ?? {}) as Record<string, unknown>);
     },
     ...options,
   });
@@ -416,7 +416,7 @@ export const useSubmitPost = (options?: UseMutationOptions<Types.SubmitPostRespo
 export const useListComments = (params?: Types.ListCommentsRequest, options?: Omit<UseQueryOptions<Types.ListCommentsResponse, Error, Types.ListCommentsResponse, readonly unknown[]>, 'queryKey' | 'queryFn'>) => {
   const hasRequiredParams =!!(((params as Types.ListCommentsRequest | undefined)?.postId));
   return useQuery<Types.ListCommentsResponse, Error>({
-    ...QueryOptions.endpointQueryOptions.listComments((params ?? {}) as Types.ListCommentsRequest),
+    ...QueryOptions.listCommentsEndpointQueryOptions((params ?? {}) as Types.ListCommentsRequest),
     ...options,
     enabled: hasRequiredParams && (options?.enabled ?? true),
   });
@@ -430,7 +430,7 @@ export const useListCommentsSuspense = (
   >,
 ) => {
   const hasRequiredParams =!!(((params as Types.ListCommentsRequest | undefined)?.postId));
-  const baseOptions = QueryOptions.endpointQueryOptions.listComments((params ?? {}) as Types.ListCommentsRequest);
+  const baseOptions = QueryOptions.listCommentsEndpointQueryOptions((params ?? {}) as Types.ListCommentsRequest);
   if (!hasRequiredParams) {
     throw missingRequiredParamsError('useListCommentsSuspense');
   }
@@ -478,7 +478,7 @@ export const useCreateComment = (options?: UseMutationOptions<Types.CreateCommen
       return api.createComment(variables);
     },
     onSettled: (_data: unknown, _error: Error | null, _variables: Types.CreateCommentRequest) => {
-        invalidateGeneratedTargets(queryClient, 'createComment', (_variables ?? {}) as Record<string, unknown>);
+        invalidateGeneratedTargets(queryClient, [{ store: 'comment', mode: 'list' }, { store: 'comment', service: 'Blog', rpc: 'ListComments', scopeParam: 'postID', mode: 'detail' }], (_variables ?? {}) as Record<string, unknown>);
     },
     ...options,
   });
@@ -494,14 +494,16 @@ export const useGetPost = (params?: Types.GetPostRequest, options?: Omit<UseQuer
         queryKey: ['Blog', 'ListPosts'] as const,
       });
       for (const [, listData] of cachedLists) {
-        const found = (listData as { data?: Record<string, unknown>[] } | undefined)?.data?.find(
+        // The list and detail responses are different types; look the item up
+        // structurally, through unknown, since TypeScript cannot relate them.
+        const found = (listData as unknown as { data?: Record<string, unknown>[] } | undefined)?.data?.find(
           (item: Record<string, unknown>) => item['slug'] === id,
         );
         if (found) return { data: found } as unknown as Types.GetPostResponse;
       }
       return undefined;
     },
-    ...QueryOptions.endpointQueryOptions.getPost((params ?? {}) as Types.GetPostRequest),
+    ...QueryOptions.getPostEndpointQueryOptions((params ?? {}) as Types.GetPostRequest),
     ...options,
     enabled: hasRequiredParams && (options?.enabled ?? true),
   });
@@ -515,7 +517,7 @@ export const useGetPostSuspense = (
   >,
 ) => {
   const hasRequiredParams =!!(((params as Types.GetPostRequest | undefined)?.slug));
-  const baseOptions = QueryOptions.endpointQueryOptions.getPost((params ?? {}) as Types.GetPostRequest);
+  const baseOptions = QueryOptions.getPostEndpointQueryOptions((params ?? {}) as Types.GetPostRequest);
   if (!hasRequiredParams) {
     throw missingRequiredParamsError('useGetPostSuspense');
   }
@@ -558,7 +560,7 @@ export const useInfiniteGetPostSuspense = (
 export const useListTags = (params?: Types.ListTagsRequest, options?: Omit<UseQueryOptions<Types.ListTagsResponse, Error, Types.ListTagsResponse, readonly unknown[]>, 'queryKey' | 'queryFn'>) => {
   const hasRequiredParams =true;
   return useQuery<Types.ListTagsResponse, Error>({
-    ...QueryOptions.endpointQueryOptions.listTags((params ?? {}) as Types.ListTagsRequest),
+    ...QueryOptions.listTagsEndpointQueryOptions((params ?? {}) as Types.ListTagsRequest),
     ...options,
     enabled: hasRequiredParams && (options?.enabled ?? true),
   });
@@ -572,7 +574,7 @@ export const useListTagsSuspense = (
   >,
 ) => {
   const hasRequiredParams =true;
-  const baseOptions = QueryOptions.endpointQueryOptions.listTags((params ?? {}) as Types.ListTagsRequest);
+  const baseOptions = QueryOptions.listTagsEndpointQueryOptions((params ?? {}) as Types.ListTagsRequest);
   if (!hasRequiredParams) {
     throw missingRequiredParamsError('useListTagsSuspense');
   }
@@ -620,7 +622,7 @@ export const useCreateTag = (options?: UseMutationOptions<Types.CreateTagRespons
       return api.createTag(variables);
     },
     onSettled: (_data: unknown, _error: Error | null, _variables: Types.CreateTagRequest) => {
-        invalidateGeneratedTargets(queryClient, 'createTag', (_variables ?? {}) as Record<string, unknown>);
+        invalidateGeneratedTargets(queryClient, [{ store: 'tag', service: 'Blog', rpc: 'ListTags', mode: 'list' }, { store: 'tag', mode: 'list' }], (_variables ?? {}) as Record<string, unknown>);
     },
     ...options,
   });
@@ -633,7 +635,7 @@ export const useDeleteTag = (options?: UseMutationOptions<Types.DeleteTagRespons
       return api.deleteTag(variables);
     },
     onSettled: (_data: unknown, _error: Error | null, _variables: Types.DeleteTagRequest) => {
-        invalidateGeneratedTargets(queryClient, 'deleteTag', (_variables ?? {}) as Record<string, unknown>);
+        invalidateGeneratedTargets(queryClient, [{ store: 'tag', service: 'Blog', rpc: 'ListTags', mode: 'list' }, { store: 'tag', mode: 'list' }], (_variables ?? {}) as Record<string, unknown>);
     },
     ...options,
   });
@@ -646,7 +648,7 @@ export const useUpdateTag = (options?: UseMutationOptions<Types.UpdateTagRespons
       return api.updateTag(variables);
     },
     onSettled: (_data: unknown, _error: Error | null, _variables: Types.UpdateTagRequest) => {
-        invalidateGeneratedTargets(queryClient, 'updateTag', (_variables ?? {}) as Record<string, unknown>);
+        invalidateGeneratedTargets(queryClient, [{ store: 'tag', service: 'Blog', rpc: 'ListTags', mode: 'list' }, { store: 'tag', mode: 'list' }], (_variables ?? {}) as Record<string, unknown>);
     },
     ...options,
   });

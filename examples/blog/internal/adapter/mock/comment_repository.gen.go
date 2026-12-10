@@ -3,6 +3,7 @@ package mock
 
 import (
 	"context"
+	"sync"
 
 	"github.com/example/blog/internal/domain"
 	"github.com/example/blog/internal/port"
@@ -11,6 +12,8 @@ import (
 type MockCommentRepository struct {
 	SaveFunc            func(ctx context.Context, entity *domain.Comment) error
 	SaveCalls           []MockCommentRepositorySaveCall
+	SaveBatchFunc       func(ctx context.Context, entities []*domain.Comment) error
+	SaveBatchCalls      []MockCommentRepositorySaveBatchCall
 	FindByIDFunc        func(ctx context.Context, id string) (*domain.Comment, error)
 	FindByIDCalls       []MockCommentRepositoryFindByIDCall
 	DeleteFunc          func(ctx context.Context, id string) error
@@ -31,6 +34,11 @@ type MockCommentRepository struct {
 	ListByPostCalls     []MockCommentRepositoryListByPostCall
 	ListAllFunc         func(ctx context.Context, offset int, limit int) ([]domain.Comment, error)
 	ListAllCalls        []MockCommentRepositoryListAllCall
+
+	// callsMu guards every <Method>Calls slice: a call appends under it and
+	// <Method>CallsSnapshot reads under it. The slices stay exported so a
+	// single-goroutine test can still read them directly.
+	callsMu sync.Mutex
 }
 
 var _ port.CommentRepository = (*MockCommentRepository)(nil)
@@ -45,12 +53,46 @@ type MockCommentRepositorySaveCall struct {
 }
 
 func (m *MockCommentRepository) Save(ctx context.Context, entity *domain.Comment) error {
+	m.callsMu.Lock()
 	m.SaveCalls = append(m.SaveCalls, MockCommentRepositorySaveCall{Ctx: ctx, Entity: entity})
+	m.callsMu.Unlock()
 	if m.SaveFunc != nil {
 		return m.SaveFunc(ctx, entity)
 	}
 	var ret0 error
 	return ret0
+}
+
+// SaveCallsSnapshot returns a copy of the recorded Save calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockCommentRepository) SaveCallsSnapshot() []MockCommentRepositorySaveCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockCommentRepositorySaveCall(nil), m.SaveCalls...)
+}
+
+type MockCommentRepositorySaveBatchCall struct {
+	Ctx      context.Context
+	Entities []*domain.Comment
+}
+
+func (m *MockCommentRepository) SaveBatch(ctx context.Context, entities []*domain.Comment) error {
+	m.callsMu.Lock()
+	m.SaveBatchCalls = append(m.SaveBatchCalls, MockCommentRepositorySaveBatchCall{Ctx: ctx, Entities: entities})
+	m.callsMu.Unlock()
+	if m.SaveBatchFunc != nil {
+		return m.SaveBatchFunc(ctx, entities)
+	}
+	var ret0 error
+	return ret0
+}
+
+// SaveBatchCallsSnapshot returns a copy of the recorded SaveBatch calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockCommentRepository) SaveBatchCallsSnapshot() []MockCommentRepositorySaveBatchCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockCommentRepositorySaveBatchCall(nil), m.SaveBatchCalls...)
 }
 
 type MockCommentRepositoryFindByIDCall struct {
@@ -59,7 +101,9 @@ type MockCommentRepositoryFindByIDCall struct {
 }
 
 func (m *MockCommentRepository) FindByID(ctx context.Context, id string) (*domain.Comment, error) {
+	m.callsMu.Lock()
 	m.FindByIDCalls = append(m.FindByIDCalls, MockCommentRepositoryFindByIDCall{Ctx: ctx, ID: id})
+	m.callsMu.Unlock()
 	if m.FindByIDFunc != nil {
 		return m.FindByIDFunc(ctx, id)
 	}
@@ -68,18 +112,36 @@ func (m *MockCommentRepository) FindByID(ctx context.Context, id string) (*domai
 	return ret0, ret1
 }
 
+// FindByIDCallsSnapshot returns a copy of the recorded FindByID calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockCommentRepository) FindByIDCallsSnapshot() []MockCommentRepositoryFindByIDCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockCommentRepositoryFindByIDCall(nil), m.FindByIDCalls...)
+}
+
 type MockCommentRepositoryDeleteCall struct {
 	Ctx context.Context
 	ID  string
 }
 
 func (m *MockCommentRepository) Delete(ctx context.Context, id string) error {
+	m.callsMu.Lock()
 	m.DeleteCalls = append(m.DeleteCalls, MockCommentRepositoryDeleteCall{Ctx: ctx, ID: id})
+	m.callsMu.Unlock()
 	if m.DeleteFunc != nil {
 		return m.DeleteFunc(ctx, id)
 	}
 	var ret0 error
 	return ret0
+}
+
+// DeleteCallsSnapshot returns a copy of the recorded Delete calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockCommentRepository) DeleteCallsSnapshot() []MockCommentRepositoryDeleteCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockCommentRepositoryDeleteCall(nil), m.DeleteCalls...)
 }
 
 type MockCommentRepositoryInsertCall struct {
@@ -88,12 +150,22 @@ type MockCommentRepositoryInsertCall struct {
 }
 
 func (m *MockCommentRepository) Insert(ctx context.Context, entity *domain.Comment) error {
+	m.callsMu.Lock()
 	m.InsertCalls = append(m.InsertCalls, MockCommentRepositoryInsertCall{Ctx: ctx, Entity: entity})
+	m.callsMu.Unlock()
 	if m.InsertFunc != nil {
 		return m.InsertFunc(ctx, entity)
 	}
 	var ret0 error
 	return ret0
+}
+
+// InsertCallsSnapshot returns a copy of the recorded Insert calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockCommentRepository) InsertCallsSnapshot() []MockCommentRepositoryInsertCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockCommentRepositoryInsertCall(nil), m.InsertCalls...)
 }
 
 type MockCommentRepositoryUpdateCall struct {
@@ -102,12 +174,22 @@ type MockCommentRepositoryUpdateCall struct {
 }
 
 func (m *MockCommentRepository) Update(ctx context.Context, entity *domain.Comment) error {
+	m.callsMu.Lock()
 	m.UpdateCalls = append(m.UpdateCalls, MockCommentRepositoryUpdateCall{Ctx: ctx, Entity: entity})
+	m.callsMu.Unlock()
 	if m.UpdateFunc != nil {
 		return m.UpdateFunc(ctx, entity)
 	}
 	var ret0 error
 	return ret0
+}
+
+// UpdateCallsSnapshot returns a copy of the recorded Update calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockCommentRepository) UpdateCallsSnapshot() []MockCommentRepositoryUpdateCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockCommentRepositoryUpdateCall(nil), m.UpdateCalls...)
 }
 
 type MockCommentRepositoryLockByIDCall struct {
@@ -116,7 +198,9 @@ type MockCommentRepositoryLockByIDCall struct {
 }
 
 func (m *MockCommentRepository) LockByID(ctx context.Context, id string) (*domain.Comment, error) {
+	m.callsMu.Lock()
 	m.LockByIDCalls = append(m.LockByIDCalls, MockCommentRepositoryLockByIDCall{Ctx: ctx, ID: id})
+	m.callsMu.Unlock()
 	if m.LockByIDFunc != nil {
 		return m.LockByIDFunc(ctx, id)
 	}
@@ -125,13 +209,23 @@ func (m *MockCommentRepository) LockByID(ctx context.Context, id string) (*domai
 	return ret0, ret1
 }
 
+// LockByIDCallsSnapshot returns a copy of the recorded LockByID calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockCommentRepository) LockByIDCallsSnapshot() []MockCommentRepositoryLockByIDCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockCommentRepositoryLockByIDCall(nil), m.LockByIDCalls...)
+}
+
 type MockCommentRepositoryCountByPostCall struct {
 	Ctx    context.Context
 	PostID string
 }
 
 func (m *MockCommentRepository) CountByPost(ctx context.Context, postID string) (int64, error) {
+	m.callsMu.Lock()
 	m.CountByPostCalls = append(m.CountByPostCalls, MockCommentRepositoryCountByPostCall{Ctx: ctx, PostID: postID})
+	m.callsMu.Unlock()
 	if m.CountByPostFunc != nil {
 		return m.CountByPostFunc(ctx, postID)
 	}
@@ -140,13 +234,23 @@ func (m *MockCommentRepository) CountByPost(ctx context.Context, postID string) 
 	return ret0, ret1
 }
 
+// CountByPostCallsSnapshot returns a copy of the recorded CountByPost calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockCommentRepository) CountByPostCallsSnapshot() []MockCommentRepositoryCountByPostCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockCommentRepositoryCountByPostCall(nil), m.CountByPostCalls...)
+}
+
 type MockCommentRepositoryDeleteByParentCall struct {
 	Ctx      context.Context
 	ParentID string
 }
 
 func (m *MockCommentRepository) DeleteByParent(ctx context.Context, parentID string) (int64, error) {
+	m.callsMu.Lock()
 	m.DeleteByParentCalls = append(m.DeleteByParentCalls, MockCommentRepositoryDeleteByParentCall{Ctx: ctx, ParentID: parentID})
+	m.callsMu.Unlock()
 	if m.DeleteByParentFunc != nil {
 		return m.DeleteByParentFunc(ctx, parentID)
 	}
@@ -155,13 +259,23 @@ func (m *MockCommentRepository) DeleteByParent(ctx context.Context, parentID str
 	return ret0, ret1
 }
 
+// DeleteByParentCallsSnapshot returns a copy of the recorded DeleteByParent calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockCommentRepository) DeleteByParentCallsSnapshot() []MockCommentRepositoryDeleteByParentCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockCommentRepositoryDeleteByParentCall(nil), m.DeleteByParentCalls...)
+}
+
 type MockCommentRepositoryDeleteByPostCall struct {
 	Ctx    context.Context
 	PostID string
 }
 
 func (m *MockCommentRepository) DeleteByPost(ctx context.Context, postID string) (int64, error) {
+	m.callsMu.Lock()
 	m.DeleteByPostCalls = append(m.DeleteByPostCalls, MockCommentRepositoryDeleteByPostCall{Ctx: ctx, PostID: postID})
+	m.callsMu.Unlock()
 	if m.DeleteByPostFunc != nil {
 		return m.DeleteByPostFunc(ctx, postID)
 	}
@@ -170,19 +284,37 @@ func (m *MockCommentRepository) DeleteByPost(ctx context.Context, postID string)
 	return ret0, ret1
 }
 
+// DeleteByPostCallsSnapshot returns a copy of the recorded DeleteByPost calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockCommentRepository) DeleteByPostCallsSnapshot() []MockCommentRepositoryDeleteByPostCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockCommentRepositoryDeleteByPostCall(nil), m.DeleteByPostCalls...)
+}
+
 type MockCommentRepositoryListByPostCall struct {
 	Ctx    context.Context
 	PostID string
 }
 
 func (m *MockCommentRepository) ListByPost(ctx context.Context, postID string) ([]domain.Comment, error) {
+	m.callsMu.Lock()
 	m.ListByPostCalls = append(m.ListByPostCalls, MockCommentRepositoryListByPostCall{Ctx: ctx, PostID: postID})
+	m.callsMu.Unlock()
 	if m.ListByPostFunc != nil {
 		return m.ListByPostFunc(ctx, postID)
 	}
 	var ret0 []domain.Comment
 	var ret1 error
 	return ret0, ret1
+}
+
+// ListByPostCallsSnapshot returns a copy of the recorded ListByPost calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockCommentRepository) ListByPostCallsSnapshot() []MockCommentRepositoryListByPostCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockCommentRepositoryListByPostCall(nil), m.ListByPostCalls...)
 }
 
 type MockCommentRepositoryListAllCall struct {
@@ -192,11 +324,21 @@ type MockCommentRepositoryListAllCall struct {
 }
 
 func (m *MockCommentRepository) ListAll(ctx context.Context, offset int, limit int) ([]domain.Comment, error) {
+	m.callsMu.Lock()
 	m.ListAllCalls = append(m.ListAllCalls, MockCommentRepositoryListAllCall{Ctx: ctx, Offset: offset, Limit: limit})
+	m.callsMu.Unlock()
 	if m.ListAllFunc != nil {
 		return m.ListAllFunc(ctx, offset, limit)
 	}
 	var ret0 []domain.Comment
 	var ret1 error
 	return ret0, ret1
+}
+
+// ListAllCallsSnapshot returns a copy of the recorded ListAll calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockCommentRepository) ListAllCallsSnapshot() []MockCommentRepositoryListAllCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockCommentRepositoryListAllCall(nil), m.ListAllCalls...)
 }

@@ -4,13 +4,13 @@ package bootstrap
 import (
 	"context"
 
-	"github.com/jackc/pgx/v5/pgxpool"
 	redisclient "github.com/example/blog/internal/adapter/cache/redis"
 	effectmw "github.com/example/blog/internal/adapter/middleware"
 	"github.com/example/blog/internal/adapter/repository/postgres"
 	redistore "github.com/example/blog/internal/adapter/statestore/redis"
 	"github.com/example/blog/internal/config"
 	"github.com/example/blog/internal/port"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type EffectHandler struct {

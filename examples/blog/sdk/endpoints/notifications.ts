@@ -30,7 +30,7 @@ const omitKeys = (params: ParamRecord, keys: string[]): ParamRecord => {
   return next;
 };
 export const sendInvitationEmail = (
-  params: Types.SendInvitationEmailRequest = {} as Types.SendInvitationEmailRequest,
+  params: Types.SendInvitationEmailRequest,
   requestOptions: ApiRequestOptions = {}
 ) => {
   return apiClient.post<Types.SendInvitationEmailResponse>(`/notifications/invitation`, params, { signal: requestOptions.signal }).then((r) => {
@@ -42,7 +42,7 @@ export const sendInvitationEmail = (
   });
 };
 export const sendPasswordResetEmail = (
-  params: Types.SendPasswordResetEmailRequest = {} as Types.SendPasswordResetEmailRequest,
+  params: Types.SendPasswordResetEmailRequest,
   requestOptions: ApiRequestOptions = {}
 ) => {
   return apiClient.post<Types.SendPasswordResetEmailResponse>(`/notifications/password-reset`, params, { signal: requestOptions.signal }).then((r) => {

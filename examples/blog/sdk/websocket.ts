@@ -1,5 +1,5 @@
 // This file is auto-generated. Do not edit.
-import { useAuthStore } from './auth-store';
+import { useAuthStore, withHeaderAuthSession } from './auth-store';
 import type * as Types from './types';
 
 export type EventMap = {
@@ -42,10 +42,15 @@ const noopWebSocketLogger: Required<WebSocketLogger> = {
   error: () => undefined,
 };
 
+// Vite replaces `import.meta.env` at build time only where the expression is
+// written out as it is. Reading it through a variable (`const m = import.meta;
+// m.env`) survives into the bundle untouched, finds nothing at runtime, and
+// the socket falls back to ws://localhost:8080 — which is how every chat,
+// presence and notification socket in production ended up dialling the
+// visitor's own machine while the REST client, written the direct way, worked.
 export const getWebSocketBaseUrl = (): string => {
   try {
-    const maybeImportMeta = import.meta as ImportMeta | undefined;
-    const viteBase = maybeImportMeta?.env?.VITE_API_URL;
+    const viteBase = (import.meta.env as { VITE_API_URL?: string } | undefined)?.VITE_API_URL;
     if (typeof viteBase === 'string' && viteBase.trim() !== '') {
       return viteBase.replace(/^http/, 'ws');
     }
@@ -63,6 +68,22 @@ export const setWebSocketLogger = (logger: WebSocketLogger) => {
     warn: logger.warn ?? noopWebSocketLogger.warn,
     error: logger.error ?? noopWebSocketLogger.error,
   };
+};
+
+/** Close code the server uses when the socket's session ended (idle, expired, signed out elsewhere). */
+export const WS_SESSION_ENDED_CLOSE_CODE = 4401;
+
+/** Close code of a live room whose viewer lost access to it (application withdrawn or rejected). */
+export const WS_ACCESS_REVOKED_CLOSE_CODE = 4403;
+
+let sessionEndedListener: (() => void) | null = null;
+
+/**
+ * Called once per socket the server closed because its session ended. Such a
+ * socket does not reconnect: without a session it would only be refused again.
+ */
+export const setWebSocketSessionEndedListener = (listener: (() => void) | null) => {
+  sessionEndedListener = listener;
 };
 
 export class WebSocketClient<T = WSMessage> {
@@ -98,14 +119,38 @@ export class WebSocketClient<T = WSMessage> {
     if (typeof document === 'undefined' || document.visibilityState !== 'visible') {
       return;
     }
+    this.resume();
+  };
+
+  // Back from the bfcache (iOS Safari restores the page instead of reloading it).
+  private readonly handlePageShow = (event: PageTransitionEvent) => {
+    if (event.persisted) {
+      this.resume();
+    }
+  };
+
+  /**
+   * The tab is in front again. A phone that slept with the app in the background
+   * often keeps a socket that still says OPEN but is dead: probe it at once
+   * instead of waiting for the next heartbeat, and skip any pending backoff.
+   */
+  private resume() {
     if (!this.shouldReconnect) {
       return;
     }
-    if (this.ws?.readyState === WebSocket.OPEN || this.ws?.readyState === WebSocket.CONNECTING) {
+    if (this.ws?.readyState === WebSocket.OPEN) {
+      if (this.rawSend({ type: 'ping', ts: Date.now() })) {
+        this.scheduleHeartbeatTimeout();
+      }
       return;
     }
+    if (this.ws?.readyState === WebSocket.CONNECTING) {
+      return;
+    }
+    this.clearReconnectTimer();
+    this.reconnectAttempts = 0;
     void this.connect().catch(() => {});
-  };
+  }
 
   constructor(url: string, tokenOrOptions?: string | WebSocketClientOptions, options?: WebSocketClientOptions) {
     this.url = url;
@@ -177,7 +222,7 @@ export class WebSocketClient<T = WSMessage> {
         resolve();
       };
 
-      this.ws = new WebSocket(this.url);
+      this.ws = new WebSocket(withHeaderAuthSession(this.url));
 
       this.ws.onopen = () => {
         opened = true;
@@ -217,6 +262,14 @@ export class WebSocketClient<T = WSMessage> {
         this.connectPromise = null;
         if (!opened) {
           rejectOnce(new Error(`WebSocket closed before open (${event.code})`));
+        }
+        if (event.code === WS_SESSION_ENDED_CLOSE_CODE) {
+          this.shouldReconnect = false;
+          try {
+            sessionEndedListener?.();
+          } catch (listenerError) {
+            wsLogger.error('WS session-ended listener failed', listenerError);
+          }
         }
         if (this.shouldReconnect) {
           this.scheduleReconnect();
@@ -467,6 +520,7 @@ export class WebSocketClient<T = WSMessage> {
     }
     window.addEventListener('online', this.handleOnline);
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
+    window.addEventListener('pageshow', this.handlePageShow);
     this.browserHooksInstalled = true;
   }
 
@@ -476,6 +530,7 @@ export class WebSocketClient<T = WSMessage> {
     }
     if (typeof window !== 'undefined') {
       window.removeEventListener('online', this.handleOnline);
+      window.removeEventListener('pageshow', this.handlePageShow);
     }
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', this.handleVisibilityChange);

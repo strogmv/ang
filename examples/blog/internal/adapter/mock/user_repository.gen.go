@@ -3,6 +3,7 @@ package mock
 
 import (
 	"context"
+	"sync"
 
 	"github.com/example/blog/internal/domain"
 	"github.com/example/blog/internal/port"
@@ -11,6 +12,8 @@ import (
 type MockUserRepository struct {
 	SaveFunc         func(ctx context.Context, entity *domain.User) error
 	SaveCalls        []MockUserRepositorySaveCall
+	SaveBatchFunc    func(ctx context.Context, entities []*domain.User) error
+	SaveBatchCalls   []MockUserRepositorySaveBatchCall
 	FindByIDFunc     func(ctx context.Context, id string) (*domain.User, error)
 	FindByIDCalls    []MockUserRepositoryFindByIDCall
 	DeleteFunc       func(ctx context.Context, id string) error
@@ -25,6 +28,11 @@ type MockUserRepository struct {
 	FindByEmailCalls []MockUserRepositoryFindByEmailCall
 	ListAllFunc      func(ctx context.Context, offset int, limit int) ([]domain.User, error)
 	ListAllCalls     []MockUserRepositoryListAllCall
+
+	// callsMu guards every <Method>Calls slice: a call appends under it and
+	// <Method>CallsSnapshot reads under it. The slices stay exported so a
+	// single-goroutine test can still read them directly.
+	callsMu sync.Mutex
 }
 
 var _ port.UserRepository = (*MockUserRepository)(nil)
@@ -39,12 +47,46 @@ type MockUserRepositorySaveCall struct {
 }
 
 func (m *MockUserRepository) Save(ctx context.Context, entity *domain.User) error {
+	m.callsMu.Lock()
 	m.SaveCalls = append(m.SaveCalls, MockUserRepositorySaveCall{Ctx: ctx, Entity: entity})
+	m.callsMu.Unlock()
 	if m.SaveFunc != nil {
 		return m.SaveFunc(ctx, entity)
 	}
 	var ret0 error
 	return ret0
+}
+
+// SaveCallsSnapshot returns a copy of the recorded Save calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockUserRepository) SaveCallsSnapshot() []MockUserRepositorySaveCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockUserRepositorySaveCall(nil), m.SaveCalls...)
+}
+
+type MockUserRepositorySaveBatchCall struct {
+	Ctx      context.Context
+	Entities []*domain.User
+}
+
+func (m *MockUserRepository) SaveBatch(ctx context.Context, entities []*domain.User) error {
+	m.callsMu.Lock()
+	m.SaveBatchCalls = append(m.SaveBatchCalls, MockUserRepositorySaveBatchCall{Ctx: ctx, Entities: entities})
+	m.callsMu.Unlock()
+	if m.SaveBatchFunc != nil {
+		return m.SaveBatchFunc(ctx, entities)
+	}
+	var ret0 error
+	return ret0
+}
+
+// SaveBatchCallsSnapshot returns a copy of the recorded SaveBatch calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockUserRepository) SaveBatchCallsSnapshot() []MockUserRepositorySaveBatchCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockUserRepositorySaveBatchCall(nil), m.SaveBatchCalls...)
 }
 
 type MockUserRepositoryFindByIDCall struct {
@@ -53,7 +95,9 @@ type MockUserRepositoryFindByIDCall struct {
 }
 
 func (m *MockUserRepository) FindByID(ctx context.Context, id string) (*domain.User, error) {
+	m.callsMu.Lock()
 	m.FindByIDCalls = append(m.FindByIDCalls, MockUserRepositoryFindByIDCall{Ctx: ctx, ID: id})
+	m.callsMu.Unlock()
 	if m.FindByIDFunc != nil {
 		return m.FindByIDFunc(ctx, id)
 	}
@@ -62,18 +106,36 @@ func (m *MockUserRepository) FindByID(ctx context.Context, id string) (*domain.U
 	return ret0, ret1
 }
 
+// FindByIDCallsSnapshot returns a copy of the recorded FindByID calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockUserRepository) FindByIDCallsSnapshot() []MockUserRepositoryFindByIDCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockUserRepositoryFindByIDCall(nil), m.FindByIDCalls...)
+}
+
 type MockUserRepositoryDeleteCall struct {
 	Ctx context.Context
 	ID  string
 }
 
 func (m *MockUserRepository) Delete(ctx context.Context, id string) error {
+	m.callsMu.Lock()
 	m.DeleteCalls = append(m.DeleteCalls, MockUserRepositoryDeleteCall{Ctx: ctx, ID: id})
+	m.callsMu.Unlock()
 	if m.DeleteFunc != nil {
 		return m.DeleteFunc(ctx, id)
 	}
 	var ret0 error
 	return ret0
+}
+
+// DeleteCallsSnapshot returns a copy of the recorded Delete calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockUserRepository) DeleteCallsSnapshot() []MockUserRepositoryDeleteCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockUserRepositoryDeleteCall(nil), m.DeleteCalls...)
 }
 
 type MockUserRepositoryInsertCall struct {
@@ -82,12 +144,22 @@ type MockUserRepositoryInsertCall struct {
 }
 
 func (m *MockUserRepository) Insert(ctx context.Context, entity *domain.User) error {
+	m.callsMu.Lock()
 	m.InsertCalls = append(m.InsertCalls, MockUserRepositoryInsertCall{Ctx: ctx, Entity: entity})
+	m.callsMu.Unlock()
 	if m.InsertFunc != nil {
 		return m.InsertFunc(ctx, entity)
 	}
 	var ret0 error
 	return ret0
+}
+
+// InsertCallsSnapshot returns a copy of the recorded Insert calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockUserRepository) InsertCallsSnapshot() []MockUserRepositoryInsertCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockUserRepositoryInsertCall(nil), m.InsertCalls...)
 }
 
 type MockUserRepositoryUpdateCall struct {
@@ -96,12 +168,22 @@ type MockUserRepositoryUpdateCall struct {
 }
 
 func (m *MockUserRepository) Update(ctx context.Context, entity *domain.User) error {
+	m.callsMu.Lock()
 	m.UpdateCalls = append(m.UpdateCalls, MockUserRepositoryUpdateCall{Ctx: ctx, Entity: entity})
+	m.callsMu.Unlock()
 	if m.UpdateFunc != nil {
 		return m.UpdateFunc(ctx, entity)
 	}
 	var ret0 error
 	return ret0
+}
+
+// UpdateCallsSnapshot returns a copy of the recorded Update calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockUserRepository) UpdateCallsSnapshot() []MockUserRepositoryUpdateCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockUserRepositoryUpdateCall(nil), m.UpdateCalls...)
 }
 
 type MockUserRepositoryLockByIDCall struct {
@@ -110,7 +192,9 @@ type MockUserRepositoryLockByIDCall struct {
 }
 
 func (m *MockUserRepository) LockByID(ctx context.Context, id string) (*domain.User, error) {
+	m.callsMu.Lock()
 	m.LockByIDCalls = append(m.LockByIDCalls, MockUserRepositoryLockByIDCall{Ctx: ctx, ID: id})
+	m.callsMu.Unlock()
 	if m.LockByIDFunc != nil {
 		return m.LockByIDFunc(ctx, id)
 	}
@@ -119,19 +203,37 @@ func (m *MockUserRepository) LockByID(ctx context.Context, id string) (*domain.U
 	return ret0, ret1
 }
 
+// LockByIDCallsSnapshot returns a copy of the recorded LockByID calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockUserRepository) LockByIDCallsSnapshot() []MockUserRepositoryLockByIDCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockUserRepositoryLockByIDCall(nil), m.LockByIDCalls...)
+}
+
 type MockUserRepositoryFindByEmailCall struct {
 	Ctx   context.Context
 	Email string
 }
 
 func (m *MockUserRepository) FindByEmail(ctx context.Context, email string) (*domain.User, error) {
+	m.callsMu.Lock()
 	m.FindByEmailCalls = append(m.FindByEmailCalls, MockUserRepositoryFindByEmailCall{Ctx: ctx, Email: email})
+	m.callsMu.Unlock()
 	if m.FindByEmailFunc != nil {
 		return m.FindByEmailFunc(ctx, email)
 	}
 	var ret0 *domain.User
 	var ret1 error
 	return ret0, ret1
+}
+
+// FindByEmailCallsSnapshot returns a copy of the recorded FindByEmail calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockUserRepository) FindByEmailCallsSnapshot() []MockUserRepositoryFindByEmailCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockUserRepositoryFindByEmailCall(nil), m.FindByEmailCalls...)
 }
 
 type MockUserRepositoryListAllCall struct {
@@ -141,11 +243,21 @@ type MockUserRepositoryListAllCall struct {
 }
 
 func (m *MockUserRepository) ListAll(ctx context.Context, offset int, limit int) ([]domain.User, error) {
+	m.callsMu.Lock()
 	m.ListAllCalls = append(m.ListAllCalls, MockUserRepositoryListAllCall{Ctx: ctx, Offset: offset, Limit: limit})
+	m.callsMu.Unlock()
 	if m.ListAllFunc != nil {
 		return m.ListAllFunc(ctx, offset, limit)
 	}
 	var ret0 []domain.User
 	var ret1 error
 	return ret0, ret1
+}
+
+// ListAllCallsSnapshot returns a copy of the recorded ListAll calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockUserRepository) ListAllCallsSnapshot() []MockUserRepositoryListAllCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockUserRepositoryListAllCall(nil), m.ListAllCalls...)
 }

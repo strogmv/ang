@@ -3,6 +3,7 @@ package mock
 
 import (
 	"context"
+	"sync"
 
 	"github.com/example/blog/internal/port"
 )
@@ -12,6 +13,11 @@ type MockIdempotencyStore struct {
 	CheckCalls []MockIdempotencyStoreCheckCall
 	SaveFunc   func(ctx context.Context, key string, data []byte) error
 	SaveCalls  []MockIdempotencyStoreSaveCall
+
+	// callsMu guards every <Method>Calls slice: a call appends under it and
+	// <Method>CallsSnapshot reads under it. The slices stay exported so a
+	// single-goroutine test can still read them directly.
+	callsMu sync.Mutex
 }
 
 var _ port.IdempotencyStore = (*MockIdempotencyStore)(nil)
@@ -26,7 +32,9 @@ type MockIdempotencyStoreCheckCall struct {
 }
 
 func (m *MockIdempotencyStore) Check(ctx context.Context, key string) (bool, []byte, error) {
+	m.callsMu.Lock()
 	m.CheckCalls = append(m.CheckCalls, MockIdempotencyStoreCheckCall{Ctx: ctx, Key: key})
+	m.callsMu.Unlock()
 	if m.CheckFunc != nil {
 		return m.CheckFunc(ctx, key)
 	}
@@ -36,6 +44,14 @@ func (m *MockIdempotencyStore) Check(ctx context.Context, key string) (bool, []b
 	return ret0, ret1, ret2
 }
 
+// CheckCallsSnapshot returns a copy of the recorded Check calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockIdempotencyStore) CheckCallsSnapshot() []MockIdempotencyStoreCheckCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockIdempotencyStoreCheckCall(nil), m.CheckCalls...)
+}
+
 type MockIdempotencyStoreSaveCall struct {
 	Ctx  context.Context
 	Key  string
@@ -43,10 +59,20 @@ type MockIdempotencyStoreSaveCall struct {
 }
 
 func (m *MockIdempotencyStore) Save(ctx context.Context, key string, data []byte) error {
+	m.callsMu.Lock()
 	m.SaveCalls = append(m.SaveCalls, MockIdempotencyStoreSaveCall{Ctx: ctx, Key: key, Data: data})
+	m.callsMu.Unlock()
 	if m.SaveFunc != nil {
 		return m.SaveFunc(ctx, key, data)
 	}
 	var ret0 error
 	return ret0
+}
+
+// SaveCallsSnapshot returns a copy of the recorded Save calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockIdempotencyStore) SaveCallsSnapshot() []MockIdempotencyStoreSaveCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockIdempotencyStoreSaveCall(nil), m.SaveCalls...)
 }

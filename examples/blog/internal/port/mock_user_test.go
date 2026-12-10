@@ -9,6 +9,7 @@ import (
 type UserRepositoryMock struct {
 	FindByIDFunc    func(ctx context.Context, id string) (*domain.User, error)
 	SaveFunc        func(ctx context.Context, item *domain.User) error
+	SaveBatchFunc   func(ctx context.Context, items []*domain.User) error
 	DeleteFunc      func(ctx context.Context, id string) error
 	InsertFunc      func(ctx context.Context, item *domain.User) error
 	UpdateFunc      func(ctx context.Context, item *domain.User) error
@@ -26,6 +27,13 @@ func (m *UserRepositoryMock) FindByID(ctx context.Context, id string) (*domain.U
 func (m *UserRepositoryMock) Save(ctx context.Context, item *domain.User) error {
 	if m.SaveFunc != nil {
 		return m.SaveFunc(ctx, item)
+	}
+	return nil
+}
+
+func (m *UserRepositoryMock) SaveBatch(ctx context.Context, items []*domain.User) error {
+	if m.SaveBatchFunc != nil {
+		return m.SaveBatchFunc(ctx, items)
 	}
 	return nil
 }

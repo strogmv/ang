@@ -13,12 +13,14 @@
 //   - @mui/material: UI components (Avatar, Chip, IconButton, etc.)
 //   - dayjs: Date formatting
 // ============================================================================
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
+import { keepPreviousData } from '@tanstack/react-query';
 import { Avatar, Box, Chip, IconButton, Tooltip } from '@mui/material';
-import { DataGrid, type GridColDef, type GridPaginationModel, type GridRenderCellParams } from '@mui/x-data-grid';
+import { DataGrid, type GridColDef, type GridColumnVisibilityModel, type GridPaginationModel, type GridRenderCellParams } from '@mui/x-data-grid';
 import { Edit as EditIcon, Delete as DeleteIcon, Visibility as ViewIcon } from '@mui/icons-material';
 import dayjs from 'dayjs';
 import { useListPosts } from '../../hooks';
+import { TableActionsHeader, TableFooter, formatTableCurrency, formatTableDate, formatTableValue, getTableSlots, useTableColumnVisibility, useTableLabels } from '../../@ui/tables';
 
 // ============================================================================
 // SECTION: Component Props
@@ -27,13 +29,40 @@ import { useListPosts } from '../../hooks';
 //   - onView: View row details callback
 //   - onEdit: Edit row callback (opens update form)
 //   - onDelete: Delete row callback
+//   - columnVisibilityModel / onColumnVisibilityModelChange: optional controlled
+//     column visibility. When omitted the table manages it itself: defaults come
+//     from CUE (@ui(hidden) on output fields / @table(hidden=...)) and the
+//     user's choice persists in localStorage under "Post".
+//   - toolbar: optional node rendered above the grid (filters, search)
 // ============================================================================
 export interface PostTableProps {
   onView?: (row: any) => void;
   onEdit?: (row: any) => void;
   onDelete?: (row: any) => void;
+  columnVisibilityModel?: GridColumnVisibilityModel;
+  onColumnVisibilityModelChange?: (model: GridColumnVisibilityModel) => void;
+  toolbar?: ReactNode;
   tag?: string;
 }
+
+// ============================================================================
+// SECTION: Column Options
+// PURPOSE: Stable list of data columns (key + label) for column pickers.
+// ============================================================================
+export const PostTableColumnOptions = [
+  { key: 'id', label: 'Id' },
+  { key: 'title', label: 'Title' },
+  { key: 'slug', label: 'Slug' },
+  { key: 'authorId', label: 'Author Id' },
+] as const;
+
+// ============================================================================
+// SECTION: Column Visibility Defaults
+// SOURCE: @ui(hidden) on output fields, @table(hidden=..., storageKey=...).
+// Persistence and the picker itself live in ../../@ui/tables.
+// ============================================================================
+const Post_DEFAULT_COLUMN_VISIBILITY: GridColumnVisibilityModel = {
+};
 
 // ============================================================================
 // SECTION: Table Component
@@ -41,69 +70,90 @@ export interface PostTableProps {
 // PATTERN: MUI DataGrid with useMemo for column definitions
 // DATA: Fetched via useListPosts hook (React Query)
 // ============================================================================
-export function PostTable({ onView, onEdit, onDelete, tag }: PostTableProps) {
+export function PostTable({ onView, onEdit, onDelete, columnVisibilityModel, onColumnVisibilityModelChange, toolbar, tag }: PostTableProps) {
   const [paginationModel, setPaginationModel] = useState<GridPaginationModel>({
     page: 0,
     pageSize: 25,
   });
+  const columnVisibility = useTableColumnVisibility(
+    'Post',
+    Post_DEFAULT_COLUMN_VISIBILITY,
+    columnVisibilityModel,
+    onColumnVisibilityModelChange,
+  );
 
+  // keepPreviousData: while the next page loads the grid keeps the current
+  // rows and rowCount, otherwise MUI clamps the page back to 0 mid-fetch.
   const { data, isLoading } = useListPosts({
     tag: tag,
     limit: paginationModel.pageSize,
     offset: paginationModel.page * paginationModel.pageSize,
-  });
+  }, { placeholderData: keepPreviousData });
+  const rows = data?.data ?? [];
+  const rowCount = data?.total ?? rows.length;
 
+  const label = useTableLabels();
   const columns = useMemo<GridColDef[]>(() => [
     {
       field: 'id',
-      headerName: 'Id',
+      headerName: label('Post', 'id', 'Id'),
       width: 100,
       sortable: true,
     },
     {
       field: 'title',
-      headerName: 'Title',
+      headerName: label('Post', 'title', 'Title'),
       minWidth: 120,
       flex: 1,
       sortable: true,
     },
     {
       field: 'slug',
-      headerName: 'Slug',
+      headerName: label('Post', 'slug', 'Slug'),
       minWidth: 120,
       flex: 1,
       sortable: true,
     },
     {
       field: 'authorId',
-      headerName: 'Author Id',
+      headerName: label('Post', 'authorId', 'Author Id'),
       minWidth: 120,
       flex: 1,
       sortable: true,
     },
     {
       field: 'actions',
-      headerName: 'Действия',
-      width: 120,
+      headerName: label('Post', 'actions', 'Действия'),
+      renderHeader: () => (
+        <TableActionsHeader label={label('Post', 'actions', 'Действия')} picker={true} />
+      ),
+      width: 140,
       sortable: false,
+      hideable: false,
+      disableColumnMenu: true,
       renderCell: (params: GridRenderCellParams) => (
         <Box>
+          {/* An action icon has to be visible to be an action. Without a
+              colour these inherit the cell's text colour, which in a data grid
+              is deliberately faint, and the control reads as decoration —
+              delete was the only one anybody could see, because it was the
+              only one that said what colour it was. */}
           {onView && (
-            <Tooltip title="Просмотр">
+            <Tooltip title={label('Post', 'actions.view', 'Просмотр')}>
               <IconButton size="small" onClick={() => onView(params.row)}>
-                <ViewIcon fontSize="small" />
+                <ViewIcon fontSize="small" color="action" />
               </IconButton>
             </Tooltip>
           )}
           {onEdit && (
-            <Tooltip title="Редактировать">
+            <Tooltip title={label('Post', 'actions.edit', 'Редактировать')}>
               <IconButton size="small" onClick={() => onEdit(params.row)}>
-                <EditIcon fontSize="small" />
+                <EditIcon fontSize="small" color="action" />
               </IconButton>
             </Tooltip>
           )}
           {onDelete && (
-            <Tooltip title="Удалить">
+            <Tooltip title={label('Post', 'actions.delete', 'Удалить')}>
               <IconButton size="small" onClick={() => onDelete(params.row)}>
                 <DeleteIcon fontSize="small" color="error" />
               </IconButton>
@@ -112,16 +162,27 @@ export function PostTable({ onView, onEdit, onDelete, tag }: PostTableProps) {
         </Box>
       ),
     },
-  ], [onView, onEdit, onDelete]);
+  ], [onView, onEdit, onDelete, label]);
 
   return (
     <Box sx={{ width: '100%', overflowX: 'auto' }}>
+      {toolbar && <Box sx={{ mb: 1 }}>{toolbar}</Box>}
       <DataGrid
-        rows={data?.data ?? []}
+        rows={rows}
+        rowCount={rowCount}
+        paginationMode="server"
+        // Some list contracts intentionally use a domain key such as
+        // productId/packageId instead of the generic `id`. Resolve the
+        // stable identity at the generated boundary so every table remains
+        // safe for MUI DataGrid without hand-written per-page adapters.
+        getRowId={(row) => row.id ?? row.productId ?? row.packageId ?? row.key ?? JSON.stringify(row)}
         columns={columns}
         loading={isLoading}
         paginationModel={paginationModel}
         onPaginationModelChange={setPaginationModel}
+        columnVisibilityModel={columnVisibility.model}
+        onColumnVisibilityModelChange={columnVisibility.onChange}
+        slots={{ footer: TableFooter, ...getTableSlots() }}
         pageSizeOptions={[10, 25, 50, 100]}
         disableRowSelectionOnClick
         autoHeight
