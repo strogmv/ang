@@ -43,7 +43,8 @@ Core scaffold:
 - `Makefile`, `Taskfile.yml`, `scripts/dev-*.sh`
 - `AGENTS.md`
 - `RUNBOOK.md`
-- `tests/contract/contract_test.go`
+- `tests/contract/contract_test.go` (target `backend_skip: ["contract-tests"]`
+  turns it off; see [commands.md](commands.md#optional-outputs-backend_skip-and-frontend_sdk_skip))
 
 ## First Run (Recommended)
 

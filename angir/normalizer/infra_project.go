@@ -276,6 +276,7 @@ func parseTargetDef(targetVal cue.Value, defaultName string) TargetDef {
 		outputDir = getStringWithDefault(targetVal, "outputDir", "")
 	}
 	frontendSDKSkip := getOptionalStringListField(targetVal, "frontend_sdk_skip")
+	backendSkip := getOptionalStringListField(targetVal, "backend_skip")
 	frontendAppDir := getOptionalStringField(targetVal, "frontend_app_dir")
 	if strings.TrimSpace(frontendAppDir) == "" {
 		frontendAppDir = getOptionalStringField(targetVal, "frontendAppDir")
@@ -313,6 +314,7 @@ func parseTargetDef(targetVal cue.Value, defaultName string) TargetDef {
 		FrontendAppDir:           strings.TrimSpace(frontendAppDir),
 		FrontendDir:              strings.TrimSpace(frontendDir),
 		FrontendSDKSkip:          frontendSDKSkip,
+		BackendSkip:              backendSkip,
 		NatsWorkers:              natsWorkers,
 		NatsPublishRetryAttempts: natsPublishRetryAttempts,
 		NatsPublishRetryDelayMS:  natsPublishRetryDelayMS,

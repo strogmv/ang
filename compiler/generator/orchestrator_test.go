@@ -35,6 +35,37 @@ func TestExecute_SkipsMissingCapabilities(t *testing.T) {
 	}
 }
 
+// A step the target lists in backend_skip does not run, and the build log
+// says why; a step without that key, or not listed, runs.
+func TestExecuteSkipsStepsTheTargetListsInBackendSkip(t *testing.T) {
+	td := normalizer.TargetDef{Name: "go", BackendSkip: []string{"k8s-manifests"}}
+	caps := compiler.CapabilitySet{}
+	ran := map[string]bool{}
+	step := func(name, key string) Step {
+		return Step{Name: name, SkipKey: key, Run: func() error { ran[name] = true; return nil }}
+	}
+	var events []StepEvent
+	var logged []string
+	err := Execute(td, caps, []Step{
+		step("K8s Manifests", "k8s-manifests"),
+		step("Contract Tests", "contract-tests"),
+		step("Server Main", ""),
+	}, func(format string, args ...interface{}) { logged = append(logged, fmt.Sprintf(format, args...)) },
+		func(ev StepEvent) { events = append(events, ev) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ran["K8s Manifests"] || !ran["Contract Tests"] || !ran["Server Main"] {
+		t.Fatalf("ran = %v, want everything but K8s Manifests", ran)
+	}
+	if len(events) == 0 || events[0].Step != "K8s Manifests" || events[0].Status != "skip" || events[0].SkippedBy != "backend_skip" {
+		t.Fatalf("first event = %+v, want a skip by backend_skip", events)
+	}
+	if len(logged) != 1 || !strings.Contains(logged[0], `"k8s-manifests" is listed in backend_skip`) {
+		t.Fatalf("log = %q", logged)
+	}
+}
+
 func TestExecuteRunsAdjacentParallelSafeStepsConcurrently(t *testing.T) {
 	started := make(chan string, 2)
 	release := make(chan struct{})

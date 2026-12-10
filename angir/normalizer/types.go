@@ -783,6 +783,11 @@ type TargetDef struct {
 	// FrontendDir is where the frontend SDK is generated: relative to the
 	// project or absolute. Empty means the default, "sdk" in the backend.
 	FrontendDir string
+	// BackendSkip names optional backend outputs this project does not use
+	// (target.backend_skip): the emitter steps whose SkipKey it lists do not
+	// run, and what earlier builds wrote for them is removed through
+	// ang-generated.txt. The names are in emitter.BackendOutputs.
+	BackendSkip []string
 	// FrontendSDKSkip names frontend SDK modules this project does not use;
 	// ANG skips generating them (see docs/ang/conventions.md of a project).
 	FrontendSDKSkip          []string

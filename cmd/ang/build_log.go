@@ -23,6 +23,7 @@ type buildEvent struct {
 	Status         string           `json:"status"`
 	DurationMS     int64            `json:"duration_ms,omitempty"`
 	MissingCaps    []string         `json:"missing_caps,omitempty"`
+	SkippedBy      string           `json:"skipped_by,omitempty"`
 	FilesGenerated int              `json:"files_generated,omitempty"`
 	Warnings       int              `json:"warnings,omitempty"`
 	Error          string           `json:"error,omitempty"`
@@ -114,6 +115,7 @@ func mapStepEvent(ev generator.StepEvent) buildEvent {
 		Status:         ev.Status,
 		DurationMS:     ev.DurationMS,
 		MissingCaps:    missing,
+		SkippedBy:      ev.SkippedBy,
 		FilesGenerated: ev.FilesGenerated,
 		Warnings:       ev.Warnings,
 		Error:          ev.Error,
