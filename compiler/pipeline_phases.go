@@ -477,6 +477,7 @@ func runNormalizePhase(basePath string, parsed ParsePhaseOutput, opts PipelineOp
 	if err != nil {
 		return out, WrapContractError(StageCUE, ErrCodeCUEEntityNormalize, "queue handlers", err)
 	}
+	repos = withReachedRepositories(services, entities, repos)
 
 	scenarios, _ := n.ExtractScenarios(parsed.API)
 	scopes, _ := n.ExtractScopes(parsed.Domain)

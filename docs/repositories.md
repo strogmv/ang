@@ -1,8 +1,11 @@
 # Repositories: finders, hand-written SQL, batches, transactions
 
-`ang build` gives every PostgreSQL entity a repository: the port
+`ang build` gives a PostgreSQL entity a repository — the port
 `internal/port/<entity>repository.go` and its implementation
-`internal/adapter/repository/postgres/<entity>repository.go`. The built-in
+`internal/adapter/repository/postgres/<entity>repository.go` — when `cue/repo`
+or an architecture service lists it, or when an operation reaches it: in
+`sources`, in a `repo.*` step, as `s.<Entity>Repo` in its Go (the service
+implementation then holds that repository, so it always exists). The built-in
 methods are `Save`, `SaveBatch`, `FindByID`, `Delete`, `Insert`, `Update`,
 `LockByID` and `ListAll`. The finders of `cue/repo` add the rest:
 
