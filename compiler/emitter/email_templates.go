@@ -62,11 +62,11 @@ func (e *Emitter) EmitEmailTemplates(templates []normalizer.EmailTemplateDef) er
 	return e.EmitEmailTemplatesFromIR(nil, templates)
 }
 
+// EmitEmailTemplatesFromIR writes internal/pkg/emailtemplates, also with no
+// template: the notification dispatcher (always generated) imports it, so a
+// project without e-mail templates did not compile.
 func (e *Emitter) EmitEmailTemplatesFromIR(schema *ir.Schema, templates []normalizer.EmailTemplateDef) error {
 	models := buildEmailTemplateRenderModels(schema, templates)
-	if len(models) == 0 {
-		return nil
-	}
 	tmplPath := "templates/email_templates.tmpl"
 	tmplContent, err := ReadTemplateByPath(tmplPath)
 	if err != nil {

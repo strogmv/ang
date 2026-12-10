@@ -92,9 +92,10 @@ func TestMetricsLeaveTheAPIPort(t *testing.T) {
 		t.Error("main.go still mounts the open handler")
 	}
 	writeTestFile(t, filepath.Join(projectDir, "internal", "transport", "http", "metrics_handler_test.go"), metricsHandlerTest)
-	// cmd/server needs the OTLP exporter, which the offline module cache may
-	// lack; dealingi-back's build compiles the main with this template.
 	runGoOffline(t, projectDir, "github.com/example/metricsapp", "test", "-count=1", "-run", "TestMetricsHandlerAsksForTheToken", "./internal/transport/http/")
+	// The main with its own metrics listener compiles (backlog 74: the OTLP
+	// exporter it imports is pinned by ANG's go.mod, so this runs offline).
+	vetGeneratedPackagesOffline(t, projectDir, "github.com/example/metricsapp", "./cmd/server/")
 	k8s, err := os.ReadFile(filepath.Join(projectDir, "deploy", "k8s", "auth-deployment.yaml"))
 	if err == nil && (!strings.Contains(string(k8s), "containerPort: 9090") || strings.Contains(string(k8s), "path: /metrics")) {
 		t.Errorf("k8s deployment: metrics port listed, liveness on /health:\n%s", k8s)

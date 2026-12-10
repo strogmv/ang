@@ -7,8 +7,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-
-	"golang.org/x/mod/semver"
 )
 
 // rawGoScopeCUE is Go that the generated method used to break: names the
@@ -121,19 +119,19 @@ func TestRawGoCodeRunsInItsOwnScope(t *testing.T) {
 	vetGeneratedPackagesOffline(t, projectDir, "github.com/example/rawgoapp", "./internal/service/")
 }
 
-// vetGeneratedPackagesOffline runs go vet on packages of a generated project
-// with ANG's own dependency versions, offline: a module the generated code
-// needs beyond those is pinned to the newest version the local module cache
-// holds, and the cache is the GOPROXY. The test is skipped when the cache
-// lacks a module.
+// vetGeneratedPackagesOffline runs go vet on packages of a generated project,
+// offline, against the versions ANG's go.mod pins (runGoOffline).
 func vetGeneratedPackagesOffline(t *testing.T, projectDir, module string, pkgs ...string) {
 	t.Helper()
 	runGoOffline(t, projectDir, module, append([]string{"vet"}, pkgs...)...)
 }
 
 // runGoOffline runs a go command (vet, test …) in a generated project with
-// ANG's own requirements and the module cache as the only proxy, pinning a
-// module ANG's go.mod lacks to its newest cached version.
+// ANG's own requirements and go.sum, and the module cache as the only proxy.
+// ANG's go.mod pins every package generated Go imports
+// (generated_runtime_deps_test.go), and building this test binary put them in
+// the cache, so the command needs no network and the proof never skips: a
+// package outside that set fails the test (backlog 74).
 func runGoOffline(t *testing.T, projectDir, module string, goArgs ...string) {
 	t.Helper()
 	repoRoot, _ := filepath.Abs("../..")
@@ -150,81 +148,22 @@ func runGoOffline(t *testing.T, projectDir, module string, goArgs ...string) {
 	writeTestFile(t, filepath.Join(projectDir, "go.sum"), string(sum))
 	modCache, err := exec.Command("go", "env", "GOMODCACHE").Output()
 	if err != nil || strings.TrimSpace(string(modCache)) == "" {
-		t.Skip("no module cache")
+		t.Fatalf("go env GOMODCACHE: %v", err)
 	}
 	download := filepath.Join(strings.TrimSpace(string(modCache)), "cache", "download")
-	env := append(os.Environ(), "GOWORK=off", "GOFLAGS=-mod=mod", "GOPROXY=file://"+filepath.ToSlash(download), "GOSUMDB=off")
-	missingPackage := regexp.MustCompile(`cannot find module providing package ([^\s:]+)`)
-	missingZip := regexp.MustCompile(`([^\s:@]+)@(v[^\s:]+): reading file:[^\s]*\.zip: no such file`)
-	for attempt := 0; ; attempt++ {
-		cmd := exec.Command("go", goArgs...)
-		cmd.Dir = projectDir
-		cmd.Env = env
-		out, err := cmd.CombinedOutput()
-		if err == nil {
-			return
-		}
-		pins := map[string]string{}
-		for _, m := range missingPackage.FindAllStringSubmatch(string(out), -1) {
-			if mod, version := newestCachedModule(download, m[1]); mod != "" {
-				pins[mod] = version
-			} else {
-				t.Skipf("module cache lacks a dependency: %s", out)
-			}
-		}
-		for _, m := range missingZip.FindAllStringSubmatch(string(out), -1) {
-			if _, pinned := pins[m[1]]; pinned {
-				continue // the package's module, pinned above
-			}
-			if mod, version := newestCachedModule(download, m[1]); mod == m[1] && semver.Compare(version, m[2]) > 0 {
-				pins[mod] = version
-			} else {
-				t.Skipf("module cache lacks a dependency: %s", out)
-			}
-		}
-		if len(pins) == 0 {
-			t.Fatalf("go %s in the generated project: %v\n%s", strings.Join(goArgs, " "), err, out)
-		}
-		if attempt > 20 {
-			t.Skipf("module cache cannot satisfy the dependencies: %s", out)
-		}
-		for mod, version := range pins {
-			edit := exec.Command("go", "mod", "edit", "-require="+mod+"@"+version)
-			edit.Dir = projectDir
-			edit.Env = env
-			if editOut, err := edit.CombinedOutput(); err != nil {
-				t.Fatalf("go mod edit: %v\n%s", err, editOut)
-			}
-		}
+	cmd := exec.Command("go", goArgs...)
+	cmd.Dir = projectDir
+	cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=-mod=mod", "GOPROXY=file://"+filepath.ToSlash(download), "GOSUMDB=off", "GOTOOLCHAIN=local")
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		return
 	}
-}
-
-// newestCachedModule is the module of pkg the module cache can serve (its
-// zip is there) and the newest such version.
-func newestCachedModule(download, pkg string) (string, string) {
-	escape := func(path string) string {
-		var b strings.Builder
-		for _, r := range path {
-			if r >= 'A' && r <= 'Z' {
-				b.WriteByte('!')
-				r += 'a' - 'A'
-			}
-			b.WriteRune(r)
-		}
-		return b.String()
+	hint := ""
+	switch {
+	case strings.Contains(string(out), "providing package "+module+"/") || strings.Contains(string(out), "provides package "+module+"/"):
+		hint = "\n(the generated code imports a package of the project that the generator did not write)"
+	case regexp.MustCompile(`cannot find module providing package|no required module provides package`).Match(out):
+		hint = "\n(generated Go imports a package ANG's go.mod does not pin: import it in cmd/ang/generated_runtime_deps_test.go and run go mod tidy)"
 	}
-	for mod := pkg; mod != "." && mod != ""; mod = filepath.ToSlash(filepath.Dir(mod)) {
-		zips, _ := filepath.Glob(filepath.Join(download, filepath.FromSlash(escape(mod)), "@v", "*.zip"))
-		best := ""
-		for _, zip := range zips {
-			v := strings.TrimSuffix(filepath.Base(zip), ".zip")
-			if semver.IsValid(v) && (best == "" || semver.Compare(v, best) > 0) {
-				best = v
-			}
-		}
-		if best != "" {
-			return mod, best
-		}
-	}
-	return "", ""
+	t.Fatalf("go %s in the generated project: %v\n%s%s", strings.Join(goArgs, " "), err, out, hint)
 }
