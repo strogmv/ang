@@ -62,12 +62,12 @@ func TestEmitHTTPCommon_HeaderSessionsAndSessionAttrs(t *testing.T) {
 	generated := string(data)
 	for _, want := range []string{
 		`authSessionHeaderName       = "X-Auth-Session"`,
-		`authSessionQueryParam       = "auth_session"`,
 		`authSessionClaims      = []string{"imp", "act"}`,
 		`authSessionExpiryClaim = "sexp"`,
-		// The header is read before the cookie, the query only on a socket.
+		// A redeemed WebSocket ticket, then the header, then the cookie; a
+		// socket of a header session comes with a ticket, never with the id.
 		"func sessionCredential(r *http.Request) (string, bool)",
-		`strings.EqualFold(strings.TrimSpace(r.Header.Get("Upgrade")), "websocket")`,
+		"r.Context().Value(wsTicketSessionKey{}).(wsTicketSession)",
 		// A header session never doubles as a cookie one, nor the other way round.
 		"if (payload.Credential == authSessionCredentialHeader) != viaHeader {",
 		// The expiry claim caps the session.
@@ -233,12 +233,13 @@ func TestSessionWriteRecorderAndSessionHandles(t *testing.T) {
 	}
 }
 
-// The SDK sends this tab's header session on every request and socket.
+// The SDK sends this tab's header session on every request, and buys a
+// socket's ticket with it (TestEmitFrontendSDK_WebSocketTicket).
 func TestSDKSendsHeaderSession(t *testing.T) {
 	t.Parallel()
 
 	store := readTemplateFile(t, "frontend/auth-store.ts.tmpl")
-	for _, want := range []string{"export const AUTH_SESSION_HEADER = 'X-Auth-Session';", "window.sessionStorage", "export const withHeaderAuthSession"} {
+	for _, want := range []string{"export const AUTH_SESSION_HEADER = 'X-Auth-Session';", "window.sessionStorage"} {
 		if !strings.Contains(store, want) {
 			t.Fatalf("auth-store.ts is missing %q", want)
 		}
@@ -246,13 +247,14 @@ func TestSDKSendsHeaderSession(t *testing.T) {
 	if client := readTemplateFile(t, "frontend/api-client.ts.tmpl"); !strings.Contains(client, "if (headerSession) headers.set(AUTH_SESSION_HEADER, headerSession);") {
 		t.Fatal("the API client must send the header session")
 	}
-	if ws := readTemplateFile(t, "frontend/websocket.ts.tmpl"); !strings.Contains(ws, "new WebSocket(withHeaderAuthSession(this.url))") {
-		t.Fatal("the socket must carry the header session")
+	if ws := readTemplateFile(t, "frontend/websocket.ts.tmpl"); !strings.Contains(ws, "headers: { [AUTH_SESSION_HEADER]: sessionId,") {
+		t.Fatal("the socket's ticket must be bought with the header session")
 	}
 }
 
-// The WebSocket's ?auth_session= is a session-named parameter: the request
-// log masks it (sensitiveName), and logs no headers at all.
+// Session- and ticket-named query parameters (a WebSocket's ?ws_ticket=,
+// a JWT's ?token= where still accepted) are masked in the request log
+// (sensitiveName), which logs no headers at all.
 func TestRequestLogMasksTheHeaderSessionQuery(t *testing.T) {
 	t.Parallel()
 
@@ -263,8 +265,10 @@ func TestRequestLogMasksTheHeaderSessionQuery(t *testing.T) {
 	}
 	body := logging[start:]
 	body = body[:strings.Index(body, "\n}\n")]
-	if !strings.Contains(body, `"session"`) {
-		t.Fatalf("sensitiveName must cover session-named parameters (auth_session):\n%s", body)
+	for _, word := range []string{`"session"`, `"token"`, `"ticket"`} {
+		if !strings.Contains(body, word) {
+			t.Fatalf("sensitiveName must cover %s-named parameters:\n%s", word, body)
+		}
 	}
 	if strings.Contains(logging, "r.Header") && strings.Contains(logging, `"headers"`) {
 		t.Fatal("the request log must not write request headers")

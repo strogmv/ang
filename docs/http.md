@@ -26,7 +26,7 @@ HTTP: {
 
 | Key | Meaning |
 |---|---|
-| `type: "jwt"` | A signed-in caller (cookie session or bearer token): `AuthMiddleware`. |
+| `type: "jwt"` | A signed-in caller: `AuthMiddleware`. With opaque sessions only a live session (cookie or `X-Auth-Session`, see `header-sessions.md`); otherwise also a bearer token. |
 | `required: true` | The same as `type: "jwt"`. |
 | `roles`, `action`/`permission`, `scope` | Further checks after sign-in (`RequireRoles`, `RequirePermission`, `RequireScopeMiddleware`). |
 | `check` | An operation that decides per request (`{Allowed: bool}`). |

@@ -514,7 +514,9 @@ type ConfigDef struct {
 
 // AuthDef описывает настройки JWT.
 type AuthDef struct {
-	Mode                    string
+	Mode string
+	// BearerFallback accepts Authorization: Bearer <JWT> when the session
+	// cookie is missing (web_session_cookie only: opaque sessions refuse it).
 	BearerFallback          bool
 	Alg                     string
 	Issuer                  string
@@ -573,6 +575,11 @@ type AuthDef struct {
 	// the session earlier than its usual absolute lifetime (CUE:
 	// jwt.session_expiry_claim). The session is never renewed past it.
 	SessionExpiryClaim string
+	// WSTicketPath is the POST route that trades the request's opaque session
+	// for a single-use WebSocket ticket (jwt.ws_ticket_path, default
+	// /auth/ws-ticket): a browser tab whose session is a header session cannot
+	// present it on a handshake. Empty outside opaque_session_cookie.
+	WSTicketPath string
 }
 
 // AuthSessionOp is one operation that issues a session.
@@ -582,8 +589,8 @@ type AuthSessionOp struct {
 	RefreshField string
 	// Credential "header": the session is not written as the cookie. Its
 	// opaque id comes back in SessionField and the client presents it in the
-	// X-Auth-Session header (a WebSocket handshake: ?auth_session=), which
-	// the server reads before the cookie. One browser tab can then hold a
+	// X-Auth-Session header (a WebSocket handshake: a ticket bought with it,
+	// see WSTicketPath), which the server reads before the cookie. One browser tab can then hold a
 	// session of its own without replacing the cookie session every other
 	// tab of the same API host shares. The response carries neither token.
 	Credential   string

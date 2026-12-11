@@ -127,12 +127,22 @@ const (
 	// How long an ended session keeps its tombstone.
 	sessionEndedGrace = time.Hour
 	// A header session (credential: "header") travels in this request
-	// header, read before the session cookie; a WebSocket handshake, which
-	// cannot carry headers from a browser, sends it as this query parameter.
+	// header, read before the session cookie. A browser cannot put a header
+	// on a WebSocket handshake: such a tab buys a ticket for its session
+	// (authWSTicketPath) and the handshake presents the ticket instead. No
+	// session id ever travels in a URL.
 	authSessionHeaderName = "X-Auth-Session"
-	authSessionQueryParam = "auth_session"
 	authSessionCredentialHeader = "header"
+	// A WebSocket ticket rides the handshake in this query parameter, opens
+	// one socket of the session it was bought with, and lives wsTicketTTL.
+	wsTicketQueryParam = "ws_ticket"
+	wsTicketPurpose    = "ws"
+	wsTicketTTL        = 30 * time.Second
 )
+
+// authWSTicketPath is the POST route that sells WebSocket tickets
+// (auth.jwt.ws_ticket_path); empty without opaque sessions.
+const authWSTicketPath = "{{ .WSTicketPath }}"
 
 // authSessionClaims are the access-token claims a session keeps
 // (auth.jwt.session_claims); authSessionExpiryClaim, when set, names the claim
@@ -967,71 +977,161 @@ func findOpaqueSession(ctx context.Context, sessionID string) (*opaqueSessionPay
 
 // ── user→sessions index ─────────────────────────────────────────────────────
 // Tracks which SIDs belong to each user so logout-all-sessions can revoke them.
+// Sign-ins of one user can run at the same moment on any replica, so the index
+// changes only in single steps: a Redis set takes SADD / SREM, and logout-all
+// reads and deletes it in one MULTI. It used to be one JSON list rewritten by
+// read-modify-write; two sign-ins at once each wrote back the list with only
+// their own id added, and the lost session outlived logout-all and a password
+// change.
 
+// sessionSetStore is a state store that keeps a set of strings per key and
+// changes it in single steps.
+type sessionSetStore interface {
+	// SetAdd adds member and gives the set ttl, in one step.
+	SetAdd(ctx context.Context, key, member string, ttl time.Duration) error
+	SetRemove(ctx context.Context, key, member string) error
+	SetMembers(ctx context.Context, key string) ([]string, error)
+	// SetTake returns the members and deletes the set, in one step.
+	SetTake(ctx context.Context, key string) ([]string, error)
+}
+
+// The Redis store SetRedisClient wires is one.
+var _ sessionSetStore = (*statestoreredis.Store)(nil)
+
+// userSessionListMu makes the read-modify-write of the JSON list one step for
+// a store without sets. It holds within one process only: replicas sharing
+// such a store can still lose an id, which is why the Redis store has sets.
+var userSessionListMu sync.Mutex
+
+// userSessionSetKey is the index in a store with sets.
+func userSessionSetKey(userID string) string {
+	return "user_session_set:" + strings.TrimSpace(userID)
+}
+
+// userSessionsIndexKey is the index as a JSON list: the index of a store
+// without sets, and where a Redis store filed sessions before it had sets
+// (read until the list expires, so those sessions still end with logout-all).
 func userSessionsIndexKey(userID string) string {
 	return "user_sessions:" + strings.TrimSpace(userID)
 }
 
-func registerSessionForUser(ctx context.Context, userID, sessionID string) {
-	if userID == "" || sessionID == "" {
-		return
+// userSessionIndexTTL outlives every session filed: each sign-in renews it.
+func userSessionIndexTTL() time.Duration {
+	if ttl := authSessionAbsoluteTTL(); ttl > 30*24*time.Hour {
+		return ttl
 	}
-	if authSessionStore != nil {
-		raw, _ := authSessionStore.Get(ctx, userSessionsIndexKey(userID))
-		var sids []string
-		if len(raw) > 0 {
-			_ = json.Unmarshal(raw, &sids)
+	return 30 * 24 * time.Hour
+}
+
+// registerSessionForUser files sessionID under userID. A session it could not
+// file is out of reach of logout-all: the caller drops it instead of handing
+// it out.
+func registerSessionForUser(ctx context.Context, userID, sessionID string) error {
+	if userID == "" || sessionID == "" {
+		return nil
+	}
+	if authSessionStore == nil {
+		authSessionMu.Lock()
+		defer authSessionMu.Unlock()
+		if authSessionByUser[userID] == nil {
+			authSessionByUser[userID] = make(map[string]struct{})
 		}
+		authSessionByUser[userID][sessionID] = struct{}{}
+		return nil
+	}
+	if sets, ok := authSessionStore.(sessionSetStore); ok {
+		return sets.SetAdd(ctx, userSessionSetKey(userID), sessionID, userSessionIndexTTL())
+	}
+	return editSessionList(ctx, userID, func(sids []string) []string {
 		for _, s := range sids {
 			if s == sessionID {
-				return
+				return sids
 			}
 		}
-		sids = append(sids, sessionID)
-		if data, err := json.Marshal(sids); err == nil {
-			_ = authSessionStore.Set(ctx, userSessionsIndexKey(userID), data, 30*24*time.Hour)
-		}
-		return
-	}
-	authSessionMu.Lock()
-	defer authSessionMu.Unlock()
-	if authSessionByUser[userID] == nil {
-		authSessionByUser[userID] = make(map[string]struct{})
-	}
-	authSessionByUser[userID][sessionID] = struct{}{}
+		return append(sids, sessionID)
+	})
 }
 
 func unregisterSessionForUser(ctx context.Context, userID, sessionID string) {
 	if userID == "" || sessionID == "" {
 		return
 	}
-	if authSessionStore != nil {
-		raw, _ := authSessionStore.Get(ctx, userSessionsIndexKey(userID))
-		if len(raw) == 0 {
-			return
-		}
-		var sids []string
-		if err := json.Unmarshal(raw, &sids); err != nil {
-			return
-		}
-		filtered := sids[:0]
-		for _, s := range sids {
-			if s != sessionID {
-				filtered = append(filtered, s)
-			}
-		}
-		if len(filtered) == 0 {
-			_ = authSessionStore.Delete(ctx, userSessionsIndexKey(userID))
-			return
-		}
-		if data, err := json.Marshal(filtered); err == nil {
-			_ = authSessionStore.Set(ctx, userSessionsIndexKey(userID), data, 30*24*time.Hour)
-		}
+	if authSessionStore == nil {
+		authSessionMu.Lock()
+		defer authSessionMu.Unlock()
+		delete(authSessionByUser[userID], sessionID)
 		return
 	}
-	authSessionMu.Lock()
-	defer authSessionMu.Unlock()
-	delete(authSessionByUser[userID], sessionID)
+	if sets, ok := authSessionStore.(sessionSetStore); ok {
+		_ = sets.SetRemove(ctx, userSessionSetKey(userID), sessionID)
+		return
+	}
+	_ = editSessionList(ctx, userID, func(sids []string) []string {
+		kept := sids[:0]
+		for _, s := range sids {
+			if s != sessionID {
+				kept = append(kept, s)
+			}
+		}
+		return kept
+	})
+}
+
+// readSessionList reads the JSON-list index at key.
+func readSessionList(ctx context.Context, key string) ([]string, error) {
+	raw, err := authSessionStore.Get(ctx, key)
+	if err != nil || len(raw) == 0 {
+		return nil, err
+	}
+	var sids []string
+	if err := json.Unmarshal(raw, &sids); err != nil {
+		slog.Warn("auth: session index is no JSON list; starting it anew", "key", key, "error", err)
+		return nil, nil
+	}
+	return sids, nil
+}
+
+// editSessionList rewrites the JSON-list index of a store without sets.
+func editSessionList(ctx context.Context, userID string, edit func([]string) []string) error {
+	key := userSessionsIndexKey(userID)
+	userSessionListMu.Lock()
+	defer userSessionListMu.Unlock()
+	sids, err := readSessionList(ctx, key)
+	if err != nil {
+		return err
+	}
+	sids = edit(sids)
+	if len(sids) == 0 {
+		return authSessionStore.Delete(ctx, key)
+	}
+	data, err := json.Marshal(sids)
+	if err != nil {
+		return err
+	}
+	return authSessionStore.Set(ctx, key, data, userSessionIndexTTL())
+}
+
+// takeUserSessionIDs empties the user's index and returns what it held. With
+// sets it is one step: a sign-in a moment later starts a fresh set instead of
+// adding to one about to be deleted.
+func takeUserSessionIDs(ctx context.Context, userID string) []string {
+	var sids []string
+	if sets, ok := authSessionStore.(sessionSetStore); ok {
+		members, err := sets.SetTake(ctx, userSessionSetKey(userID))
+		if err != nil {
+			slog.Error("auth: session index not read; the user's sessions were not ended", "user_id", userID, "error", err)
+		}
+		sids = members
+	}
+	key := userSessionsIndexKey(userID)
+	userSessionListMu.Lock()
+	defer userSessionListMu.Unlock()
+	list, err := readSessionList(ctx, key)
+	if err != nil {
+		slog.Error("auth: session index not read; the user's sessions were not ended", "user_id", userID, "error", err)
+	}
+	_ = authSessionStore.Delete(ctx, key)
+	return append(sids, list...)
 }
 
 // RevokeAllUserSessions invalidates every active session for the given user.
@@ -1053,16 +1153,9 @@ func revokeUserSessionIndex(ctx context.Context, userID string) {
 		return
 	}
 	if authSessionStore != nil {
-		raw, _ := authSessionStore.Get(ctx, userSessionsIndexKey(userID))
-		if len(raw) > 0 {
-			var sids []string
-			if err := json.Unmarshal(raw, &sids); err == nil {
-				for _, sid := range sids {
-					_ = authSessionStore.Delete(ctx, authSessionKey(sid))
-				}
-			}
+		for _, sid := range takeUserSessionIDs(ctx, userID) {
+			_ = authSessionStore.Delete(ctx, authSessionKey(sid))
 		}
-		_ = authSessionStore.Delete(ctx, userSessionsIndexKey(userID))
 	} else {
 		authSessionMu.Lock()
 		for sid := range authSessionByUser[userID] {
@@ -1147,13 +1240,13 @@ func sessionCredential(r *http.Request) (string, bool) {
 	if r == nil {
 		return "", false
 	}
+	// A WebSocket handshake that redeemed a ticket (wsRedeemTicket) is the
+	// session the ticket was bought with, whatever cookie the browser sends.
+	if t, ok := r.Context().Value(wsTicketSessionKey{}).(wsTicketSession); ok && t.SessionID != "" {
+		return t.SessionID, t.Header
+	}
 	if v := strings.TrimSpace(r.Header.Get(authSessionHeaderName)); v != "" {
 		return v, true
-	}
-	if strings.EqualFold(strings.TrimSpace(r.Header.Get("Upgrade")), "websocket") {
-		if v := strings.TrimSpace(r.URL.Query().Get(authSessionQueryParam)); v != "" {
-			return v, true
-		}
 	}
 	if cookie, err := r.Cookie(authSessionCookieName); err == nil && strings.TrimSpace(cookie.Value) != "" {
 		return strings.TrimSpace(cookie.Value), false
@@ -1165,6 +1258,132 @@ func sessionCredential(r *http.Request) (string, bool) {
 func requestHasHeaderSession(r *http.Request) bool {
 	_, header := sessionCredential(r)
 	return header
+}
+
+// ── WebSocket tickets ────────────────────────────────────────────────────────
+// A browser sends only cookies on a WebSocket handshake. A tab whose session
+// is a header session buys a ticket for it first (POST authWSTicketPath with
+// X-Auth-Session): a random value that opens one socket of that session
+// within wsTicketTTL. The store keeps only the ticket's hash, redeeming it
+// deletes it in the same step, and the session behind it is checked like any
+// request's — a ticket of a session that ended opens nothing. A ticket is no
+// credential anywhere else.
+
+// wsTicketSessionKey carries, in a handshake's context, the session a
+// redeemed ticket stands for (sessionCredential reads it first).
+type wsTicketSessionKey struct{}
+
+type wsTicketSession struct {
+	SessionID string
+	Header    bool
+}
+
+type wsTicketRecord struct {
+	SessionID string `json:"sid"`
+	Header    bool   `json:"hdr,omitempty"`
+	Purpose   string `json:"purpose"`
+	ExpiresAt int64  `json:"exp"`
+}
+
+// stateTaker is a state store that reads and deletes a key in one step
+// (Redis GETDEL): of two replicas redeeming one ticket at once, one gets it.
+type stateTaker interface {
+	Take(ctx context.Context, key string) ([]byte, error)
+}
+
+// The Redis store SetRedisClient wires is one.
+var _ stateTaker = (*statestoreredis.Store)(nil)
+
+var (
+	// wsTicketTakeMu makes read-then-delete one step for a store without Take
+	// (within one process).
+	wsTicketTakeMu     sync.Mutex
+	authWSTicketMemory = map[string]wsTicketRecord{}
+)
+
+func wsTicketKey(ticket string) string {
+	sum := sha256.Sum256([]byte(strings.TrimSpace(ticket)))
+	return "auth_ws_ticket:" + base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+// issueWSTicket files a ticket for the session behind payload.
+func issueWSTicket(ctx context.Context, payload *opaqueSessionPayload) (string, error) {
+	if payload == nil || strings.TrimSpace(payload.ID) == "" {
+		return "", fmt.Errorf("ws ticket: no session")
+	}
+	ticket, err := generateOpaqueSessionID()
+	if err != nil {
+		return "", err
+	}
+	rec := wsTicketRecord{
+		SessionID: payload.ID,
+		Header:    payload.Credential == authSessionCredentialHeader,
+		Purpose:   wsTicketPurpose,
+		ExpiresAt: time.Now().Add(wsTicketTTL).Unix(),
+	}
+	if authSessionStore != nil {
+		raw, err := json.Marshal(rec)
+		if err != nil {
+			return "", err
+		}
+		if err := authSessionStore.Set(ctx, wsTicketKey(ticket), raw, wsTicketTTL); err != nil {
+			return "", err
+		}
+		return ticket, nil
+	}
+	now := time.Now().Unix()
+	authSessionMu.Lock()
+	defer authSessionMu.Unlock()
+	for key, old := range authWSTicketMemory {
+		if now >= old.ExpiresAt {
+			delete(authWSTicketMemory, key)
+		}
+	}
+	authWSTicketMemory[wsTicketKey(ticket)] = rec
+	return ticket, nil
+}
+
+// takeWSTicket returns the ticket's record and deletes it; nil when the store
+// does not hold it (never issued, spent or expired).
+func takeWSTicket(ctx context.Context, ticket string) (*wsTicketRecord, error) {
+	key := wsTicketKey(ticket)
+	if authSessionStore == nil {
+		authSessionMu.Lock()
+		rec, ok := authWSTicketMemory[key]
+		delete(authWSTicketMemory, key)
+		authSessionMu.Unlock()
+		if !ok {
+			return nil, nil
+		}
+		return &rec, nil
+	}
+	var raw []byte
+	if taker, ok := authSessionStore.(stateTaker); ok {
+		v, err := taker.Take(ctx, key)
+		if err != nil {
+			return nil, err
+		}
+		raw = v
+	} else {
+		wsTicketTakeMu.Lock()
+		v, err := authSessionStore.Get(ctx, key)
+		if err == nil && len(v) > 0 {
+			err = authSessionStore.Delete(ctx, key)
+		}
+		wsTicketTakeMu.Unlock()
+		if err != nil {
+			return nil, err
+		}
+		raw = v
+	}
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var rec wsTicketRecord
+	if err := json.Unmarshal(raw, &rec); err != nil {
+		return nil, nil
+	}
+	return &rec, nil
 }
 
 // writeHeaderSession starts a header session for the token pair and returns
@@ -1186,7 +1405,10 @@ func writeHeaderSession(ctx context.Context, accessToken, refreshToken string) (
 	if err := saveOpaqueSession(ctx, *payload); err != nil {
 		return "", err
 	}
-	registerSessionForUser(ctx, payload.UserID, payload.ID)
+	if err := registerSessionForUser(ctx, payload.UserID, payload.ID); err != nil {
+		_ = deleteOpaqueSession(ctx, payload.ID)
+		return "", err
+	}
 	return payload.ID, nil
 }
 
@@ -1216,12 +1438,11 @@ func userSessionIDs(ctx context.Context, userID string) []string {
 		return nil
 	}
 	if authSessionStore != nil {
-		raw, err := authSessionStore.Get(ctx, userSessionsIndexKey(userID))
-		if err != nil || len(raw) == 0 {
-			return nil
+		sids, _ := readSessionList(ctx, userSessionsIndexKey(userID))
+		if sets, ok := authSessionStore.(sessionSetStore); ok {
+			members, _ := sets.SetMembers(ctx, userSessionSetKey(userID))
+			sids = append(members, sids...)
 		}
-		var sids []string
-		_ = json.Unmarshal(raw, &sids)
 		return sids
 	}
 	authSessionMu.Lock()
@@ -1613,7 +1834,14 @@ func writeAuthCookies(w http.ResponseWriter, r *http.Request, accessToken, refre
 				"user_id", payload.UserID, "attempts", sessionSaveAttempts, "error", err)
 			return ErrSessionNotSaved
 		}
-		registerSessionForUser(r.Context(), payload.UserID, payload.ID)
+		// A session out of the index would outlive logout-all: it is not
+		// handed out.
+		if err := registerSessionForUser(r.Context(), payload.UserID, payload.ID); err != nil {
+			_ = deleteOpaqueSession(r.Context(), payload.ID)
+			slog.Error("auth: session index did not take a new session; answering 503 instead of a sign-in logout-all could not end",
+				"user_id", payload.UserID, "error", err)
+			return ErrSessionNotSaved
+		}
 		// SID rotation: the session the request came with ends, the fresh SID
 		// replaces it. Prevents session fixation and reflects refresh-token
 		// rotation in the session store immediately.
@@ -1821,20 +2049,21 @@ func AuthMiddleware(next http.Handler) http.Handler {
 					claims, err = tryRefreshCookieSession(w, r)
 				}
 			}
+{{- /* An opaque session is the only credential of its mode: a JWT beside it
+     would outlive the session (the normalizer refuses bearer_fallback there). */}}
+{{- if and .BearerFallback (ne .Mode "opaque_session_cookie") }}
 			if err != nil || claims == nil {
-{{- if .BearerFallback }}
+				// bearer_fallback: a client without the cookie sends the JWT in
+				// Authorization, never in the URL.
 				token := strings.TrimSpace(r.Header.Get("Authorization"))
-				if token == "" {
-					token = strings.TrimSpace(r.URL.Query().Get("token"))
-				}
 				if strings.HasPrefix(strings.ToLower(token), "bearer ") {
 					token = strings.TrimSpace(token[7:])
 				}
 				if token != "" {
 					claims, err = parseAndVerifyJWT(token)
 				}
-{{- end }}
 			}
+{{- end }}
 			if err != nil || claims == nil {
 				if writeSessionFailure(w, r, sessionErr) {
 					return
@@ -2773,7 +3002,10 @@ func SameOriginMiddleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if strings.TrimSpace(r.Header.Get("Authorization")) != "" {
+		// A bearer request carries its own credential, not the browser's. With
+		// opaque sessions a bearer header admits nothing (the request rides
+		// the cookie like any other), so it exempts nothing either.
+		if !opaqueSessionEnabled() && strings.TrimSpace(r.Header.Get("Authorization")) != "" {
 			next.ServeHTTP(w, r)
 			return
 		}

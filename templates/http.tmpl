@@ -379,6 +379,12 @@ func handler{{ .RPC }}(svc port.{{ $.Name }}) http.HandlerFunc {
 			errors.WriteError(w, r, err)
 			return
 		}
+{{- if OpaqueSessionAuth }}
+		// The session is the sid cookie; the token pair it was built from
+		// stays on the server, out of reach of page script.
+		resp.{{ $access | ExportName }} = ""
+		resp.{{ $refresh | ExportName }} = ""
+{{- end }}
 {{- end }}
 {{- end }}
 		w.Header().Set("Content-Type", "application/json")
