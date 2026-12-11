@@ -31,6 +31,21 @@ Machine credentials that are not sessions (API keys checked by the operation,
 signed one-time links, a provider's signature) are the operation's own and are
 not affected.
 
+## The user's session index
+
+Logout-all and a password change find the user's sessions in a per-user
+index. With Redis it is a set, `user_session_set:<user>`: a sign-in adds its id
+and renews the set's expiry in one `MULTI` (`SADD` + `EXPIRE`, at least the
+longest session), an ended session leaves with `SREM`, and logout-all reads and
+deletes the set in one `MULTI`, so sign-ins at the same moment on any replica
+are all filed and all ended. A sign-in whose id the index did not take answers
+503 `SESSION_STORE_UNAVAILABLE` and its session is dropped: it would outlive
+logout-all. A store given to `SetAuthSessionStore` without the set methods
+(`SetAdd`, `SetRemove`, `SetMembers`, `SetTake`) keeps a JSON list under
+`user_sessions:<user>`, edited under a lock that holds within one process only.
+Lists a Redis store filed before it had sets are still read and ended by
+logout-all until they expire.
+
 ## WebSocket tickets
 
 A browser sends only cookies on a WebSocket handshake. A tab whose session is a
