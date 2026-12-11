@@ -399,6 +399,8 @@ type Compiled struct {
 	CombatPace *CombatPace `json:"-"`
 	// Camera frame (camera_frame.go, 29.11): the zoom's range and distances, presentation only like the pace.
 	CameraFrame *CameraFrame `json:"-"`
+	// Rally (rally.go): the formation of the hub's rally, expanded and checked against the level, presentation only.
+	Rally *Rally `json:"-"`
 	// Moment cameras (moment_cameras.go, 11.12): perspective points of view for single moments, presentation only.
 	MomentCameras []MomentCamera `json:"-"`
 	// The input actions (godot_input.go, controls v1): every key and button the player presses, the client's InputMap;
@@ -1063,7 +1065,10 @@ func readCompiled(project string) (Compiled, *normalizer.GRPCDef, error) {
 	}
 	if err := checkPeople(out.Art, func(id string) bool {
 		return world.LookupPath(cue.MakePath(cue.Str("persons"), cue.Str(id))).Exists()
-	}, out.Visitors); err != nil {
+	}, out.Visitors, rallyRules(world)...); err != nil {
+		return out, nil, err
+	}
+	if out.Rally, err = readRally(world, out); err != nil {
 		return out, nil, err
 	}
 	if cards := world.LookupPath(cue.ParsePath("character_cards")); cards.Exists() {

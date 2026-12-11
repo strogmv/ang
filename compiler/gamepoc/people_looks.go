@@ -139,7 +139,7 @@ func checkHeight(where string, h float64) error {
 }
 
 // checkPeople validates the bodies, looks, rules and who wears what; visitors may be nil (a world without them).
-func checkPeople(a Art, person func(string) bool, visitors *VisitorCatalog) error {
+func checkPeople(a Art, person func(string) bool, visitors *VisitorCatalog, wornBy ...string) error {
 	if err := checkPostureAge(a.PostureAge); err != nil {
 		return err
 	}
@@ -235,6 +235,9 @@ func checkPeople(a Art, person func(string) bool, visitors *VisitorCatalog) erro
 			worn[k.Look] = true
 		}
 	}
+	for _, name := range wornBy { // rules worn by people that are not persons of the world's registry (the rally's formation, rally.go)
+		worn[name] = true
+	}
 	for id, pp := range a.PersonPopulations {
 		if !personID.MatchString(id) || !person(id) {
 			return fmt.Errorf("art.person_populations %s: no such person in world.persons", id)
@@ -255,7 +258,7 @@ func checkPeople(a Art, person func(string) bool, visitors *VisitorCatalog) erro
 			return fmt.Errorf("art.people_rules %q: a rule is a plain name (the look of a visitor kind)", name)
 		}
 		if !worn[name] {
-			return fmt.Errorf("art.people_rules %s: no kind of world.visitors wears this rule and no person of art.person_populations", name)
+			return fmt.Errorf("art.people_rules %s: no kind of world.visitors wears this rule and no person of art.person_populations or of world.rally", name)
 		}
 		if !lookCastes[r.Caste] {
 			return fmt.Errorf("art.people_rules %s: unknown caste %q", name, r.Caste)
