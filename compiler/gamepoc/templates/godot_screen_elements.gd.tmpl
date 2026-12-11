@@ -6,13 +6,25 @@ var ui
 var row_number := 0
 func _init(screen):
 	ui = screen
-func _label(parent: Node, copy: String, px: int) -> Label:
+## A label in a box the screen fixes (a button's face): Godot 4.8 fits its type between the theme's least size and the size
+## asked for (large text x1.25). Words that do not fit even at the least size are cut, never made smaller. A free-flowing
+## label (kind label, empty list) must not use it: its box grows with its words, and a fitting label would shrink to one line.
+## The response button's copy label is such a label too (its row is as tall as its words; with fitting on, the row collapsed
+## and the words drew at the least size in the 4.8 frames of the inventory), so it keeps wrapping.
+func fit_font(label: Label, px: int) -> void:
+	var biggest := roundi(px*(1.25 if ui._large() else 1.0))
+	label.maximum_font_size = biggest
+	label.minimum_font_size = mini(int(Catalog.specification().get("min_text_px", 12)), biggest)
+	label.resize_font_to_fit = true
+func _label(parent: Node, copy: String, px: int, fixed_box := false) -> Label:
 	var label := Label.new()
 	label.set_meta("font_px", px)
 	label.text = keep_units(copy)
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.add_theme_font_size_override("font_size", roundi(px*(1.25 if ui._large() else 1.0)))
+	if fixed_box:
+		fit_font(label, px)
 	if ui.spec.chrome == "tactical":
 		label.add_theme_color_override("font_color", Color("e7e5d3"))
 	parent.add_child(label)
@@ -46,7 +58,7 @@ func _button(parent: Node, copy: String, callback: Callable, id: String, wrap :=
 		button.add_theme_font_size_override("font_size", roundi(px*(1.25 if ui._large() else 1.0)))
 		parent.add_child(button)
 		if wrap:
-			var label := _label(button, copy, px)
+			var label := _label(button, copy, px, true)
 			label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 			label.offset_left = 8 if mode == "tab" else 18
 			label.offset_right = -label.offset_left

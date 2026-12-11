@@ -73,7 +73,7 @@ func run() -> void:
 				"screen plate exceeds viewport")
 			for label in screen.find_children("*", "Label", true, false):
 				if label.is_visible_in_tree() and not label.text.is_empty():
-					if label.get_theme_font_size("font_size")<12:
+					if label.get_rendered_font_size()<12:
 						failures.append("text below 12px: "+label.text)
 					if label.get_line_count()>label.get_visible_line_count():
 						failures.append("clipped text: "+label.text)

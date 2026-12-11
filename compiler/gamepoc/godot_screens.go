@@ -98,6 +98,7 @@ type GodotScreens struct {
 	Response          string                       `json:"response,omitempty"`
 	Assets            map[string]string            `json:"assets,omitempty"`
 	Themes            map[string]string            `json:"themes,omitempty"`
+	MinTextPX         int                          `json:"min_text_px,omitempty"` // generated labels fitted to a fixed box never go below it
 	ReviewAction      *ScreenAction                `json:"review_action,omitempty"`
 	DisciplineSkins   map[string]string            `json:"discipline_skins,omitempty"`
 	Launcher          *ScreenLauncher              `json:"launcher,omitempty"`
@@ -867,6 +868,7 @@ func compileGodotScreens(project string, c Compiled, def *normalizer.GRPCDef) ([
 		}
 	}
 	c.GodotScreens.Themes = map[string]string{}
+	c.GodotScreens.MinTextPX = c.GodotTheme.MinTextPX
 	for _, skin := range c.GodotTheme.Skins {
 		folder := c.GodotTheme.OutputDir
 		if folder == "" {
