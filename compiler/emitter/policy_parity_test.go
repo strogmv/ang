@@ -63,7 +63,7 @@ func TestPolicyParity_BackendMiddlewareAndSDKMeta(t *testing.T) {
 		},
 		Auth: &ir.EndpointAuth{Type: "jwt", Roles: []string{"owner", "admin"}},
 	}}
-	if err := em.EmitOpenAPI(endpoints, services, nil, nil); err != nil {
+	if err := em.EmitOpenAPI(endpoints, services, nil, nil, nil); err != nil {
 		t.Fatalf("emit openapi: %v", err)
 	}
 	openapiData, err := os.ReadFile(filepath.Join(tmp, "api", "openapi.yaml"))

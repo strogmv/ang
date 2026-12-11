@@ -147,14 +147,12 @@ func TestNestedInlineTypesAreEmittedAtEveryLevel(t *testing.T) {
 	}
 
 	// OpenAPI.
-	openapiPath := filepath.Join(backDir, "openapi.yaml")
-	endpoints := []normalizer.Endpoint{{Method: "GET", Path: "/api/help/tours", ServiceName: "Help", RPC: "GetTours"}}
-	if err := em.EmitOpenAPIFromNormalizerTypes(endpoints, IRServicesToNormalizer([]ir.Service{svc}), nil, nil, openapiPath); err != nil {
-		t.Fatalf("emit openapi: %v", err)
-	}
-	spec, err := os.ReadFile(openapiPath)
+	spec, err := em.RenderOpenAPI(&ir.Schema{
+		Endpoints: []ir.Endpoint{{Method: "GET", Path: "/api/help/tours", Service: "Help", RPC: "GetTours"}},
+		Services:  []ir.Service{svc},
+	}, nil, nil)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("emit openapi: %v", err)
 	}
 	for _, want := range []string{
 		"$ref: '#/components/schemas/GetToursResponseSettings'",

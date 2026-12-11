@@ -15,6 +15,7 @@ const (
 	ErrCodeHelperInvalid           = "HELPER_INVALID"
 	ErrCodeRepoFinderInvalid       = "REPO_FINDER_INVALID"
 	ErrCodeCUEEndpointNormalize    = "CUE_ENDPOINT_NORMALIZE_ERROR"
+	ErrCodeOperationConflict       = "OPERATION_CONFLICT"
 	ErrCodeCUERepoNormalize        = "CUE_REPO_NORMALIZE_ERROR"
 	ErrCodeCUERepoLoad             = "CUE_REPO_LOAD_ERROR"
 	ErrCodeCUEEventsLoad           = "CUE_EVENTS_LOAD_ERROR"
@@ -71,6 +72,7 @@ var StableErrorCodes = []string{
 	ErrCodeHelperInvalid,
 	ErrCodeRepoFinderInvalid,
 	ErrCodeCUEEndpointNormalize,
+	ErrCodeOperationConflict,
 	ErrCodeCUERepoNormalize,
 	ErrCodeCUERepoLoad,
 	ErrCodeCUEEventsLoad,

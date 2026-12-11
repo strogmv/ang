@@ -185,7 +185,7 @@ func TestOpenAPIDescribesFileOutputsAsBinary(t *testing.T) {
 	root := t.TempDir()
 	em := New(root, filepath.Join(root, "sdk"), "templates")
 	schema := fileOutputSchema()
-	if err := em.EmitOpenAPI(schema.Endpoints, schema.Services, nil, nil); err != nil {
+	if err := em.EmitOpenAPI(schema.Endpoints, schema.Services, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(filepath.Join(root, "api", "openapi.yaml"))
@@ -215,7 +215,7 @@ func TestOpenAPIPutsTheJSONAnswerUnderTheOKResponse(t *testing.T) {
 	root := t.TempDir()
 	em := New(root, filepath.Join(root, "sdk"), "templates")
 	schema := fileOutputSchema()
-	if err := em.EmitOpenAPI(schema.Endpoints, schema.Services, nil, nil); err != nil {
+	if err := em.EmitOpenAPI(schema.Endpoints, schema.Services, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(filepath.Join(root, "api", "openapi.yaml"))

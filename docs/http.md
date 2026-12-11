@@ -1,4 +1,4 @@
-# HTTP endpoints: who may call, files, query parameters
+# HTTP endpoints: who may call, files, query parameters, OpenAPI
 
 Endpoints are declared in the `HTTP` block of `cue/api`, keyed by the operation
 name. This page covers what the generated handlers do beyond decoding JSON:
@@ -298,3 +298,52 @@ HTTP: SearchProductsCatalog: {method: "POST", path: "/api/catalog/search", read:
   `READ_ENDPOINT_WRITES` (warning). OpenAPI: `x-ang-read: true`.
 - Marking an endpoint changes its hook from a mutation to a query, so its
   callers in the front change with it. Not allowed on WS.
+
+## What api/openapi.yaml describes
+
+`api/openapi.yaml` (and `ang openapi`) describes what the handlers read and
+write, so a client generated from it talks to the server; `info.x-ang-openapi-format: 2`
+marks this description (a document without it is format 1, see the contract
+gate in docs/commands.md).
+
+- Names are the JSON names of the Go structs (`companyId`, `legalName`) —
+  schema properties, `required`, query parameters. A name a YAML 1.1 parser
+  reads as a boolean (`on`, `yes`, `n`, …) is quoted.
+- A field of entity type is a `$ref` to the entity's schema, marked
+  `x-ang-entity: true`, with the fields the domain struct puts in JSON
+  (`@secret` and DTO-only fields left out); entities an entity refers to come
+  with it, unused ones are not written. `any` is `{}` (any value), a map an
+  object (`additionalProperties` when its values are typed), `[]byte` a
+  `format: byte` string, `@nullable()` `nullable: true`.
+- Every `{param}` of the path is an `in: path`, `required: true` parameter
+  (typed from its input field). A GET's other inputs are `in: query`
+  parameters, required when the field is; `@query` fields are query parameters
+  on any method, `@header` fields `in: header` parameters with `x-ang-field`
+  naming the input field they fill.
+- Inputs set from the session (`auth.inject`) are no parameters: the client
+  does not send them; the operation lists them as `x-ang-inject`.
+- The body of a POST/PUT/PATCH/DELETE is `<Op>Request` with the remaining
+  fields, `required: true` when one of them is; an operation without such
+  fields has no body. A raw-body passthrough is the body field's own schema
+  with `x-ang-field` naming it, as `application/json` and, since the handler
+  takes a form too (payment webhooks), `application/x-www-form-urlencoded`
+  (string values). An upload (`request_body: "multipart_form"`) is
+  `<Op>Request` as JSON or a `multipart/form-data` form: the `file` part
+  (`format: binary`, required) and the text fields the handler reads that the
+  request has.
+- A WebSocket is the GET that upgrades: `x-ang-websocket: true`, the path
+  parameters, the query parameters the handshake reads (optional strings:
+  `token`, `auth_session`, a live room's `live` and `since`), a `101` answer.
+
+The content types and handshake parameters are read from the generated
+handlers themselves: the operations that need it are rendered with the
+project's templates and auth into a scratch directory and parsed (the
+handler and every package function it calls: `r.URL.Query().Get`,
+`r.FormFile`, `r.FormValue`, the form content type), so the document follows
+the templates — a parameter the handshake stops reading leaves the document,
+and the contract gate reports it. `ang build`, `ang build --openapi` and `ang
+openapi` write one document.
+
+Two operations on one route (the same method — a WebSocket is a GET — and
+path up to its parameter names) or with operationIds that differ only in case
+stop the build with `OPERATION_CONFLICT` (docs/error_codes.md).

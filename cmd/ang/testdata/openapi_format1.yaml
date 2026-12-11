@@ -1,0 +1,441 @@
+openapi: 3.0.3
+info:
+  title: "ANG API"
+  version: "0.1.0"
+  x-ang-version: 
+  x-ang-compiler-hash: 
+paths:
+  /companies/{companyId}:
+    get:
+      summary: GetCompany
+      operationId: GetCompany
+      parameters:
+        - in: query
+          name: companyid
+          required: true
+          schema:
+            type: string
+        - in: query
+          name: includeusers
+          schema:
+            type: boolean
+        - in: query
+          name: userid
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetCompanyResponse'
+        '401':
+          description: Unauthorized
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+      security:
+        - bearerAuth: []
+    put:
+      summary: UpdateCompany
+      operationId: UpdateCompany
+      parameters:
+        - in: query
+          name: dryRun
+          schema:
+            type: boolean
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateCompanyRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpdateCompanyResponse'
+        '401':
+          description: Unauthorized
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+      security:
+        - bearerAuth: []
+    delete:
+      summary: DeleteCompany
+      operationId: DeleteCompany
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeleteCompanyRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeleteCompanyResponse'
+        '401':
+          description: Unauthorized
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+      security:
+        - bearerAuth: []
+  /companies:
+    get:
+      summary: ListCompanies
+      operationId: ListCompanies
+      parameters:
+        - in: query
+          name: status
+          schema:
+            type: string
+        - in: query
+          name: since
+          schema:
+            type: string
+        - in: query
+          name: companyid
+          required: true
+          schema:
+            type: string
+        - in: header
+          name: X-Tenant
+          schema:
+            type: string
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            maximum: 100
+            default: 20
+        - in: query
+          name: offset
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListCompaniesResponse'
+        '401':
+          description: Unauthorized
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+      security:
+        - bearerAuth: []
+  /ws/companies/{companyId}:
+    ws:
+      summary: StreamCompany
+      operationId: StreamCompany
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+      security:
+        - bearerAuth: []
+  /webhooks/{provider}:
+    post:
+      summary: ReceiveWebhook
+      operationId: ReceiveWebhook
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReceiveWebhookRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReceiveWebhookResponse'
+        '401':
+          description: Unauthorized
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+  /companies/{companyId}/documents:
+    post:
+      summary: UploadDocument
+      operationId: UploadDocument
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UploadDocumentRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadDocumentResponse'
+        '401':
+          description: Unauthorized
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+      security:
+        - bearerAuth: []
+
+components:
+  schemas:
+    ProblemDetail:
+      type: object
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: integer
+        errors:
+          type: object
+    DeleteCompanyRequest:
+      type: object
+      properties:
+        companyid:
+          type: string
+      required:
+        - companyid
+    DeleteCompanyResponse:
+      type: object
+      properties:
+        ok:
+          type: boolean
+      required:
+        - ok
+    GetCompanyRequest:
+      type: object
+      properties:
+        companyid:
+          type: string
+        includeusers:
+          type: boolean
+        userid:
+          type: string
+      required:
+        - companyid
+        - userid
+    GetCompanyResponse:
+      type: object
+      properties:
+        company:
+          type: string
+        users:
+          type: array
+          items:
+            type: string
+        meta:
+          type: string
+        extra:
+          type: string
+        settings:
+          $ref: '#/components/schemas/GetCompanyResponseSettings'
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/GetCompanyResponseLinesItem'
+        statuscode:
+          type: string
+          enum:
+            - active
+            - yes
+            - no
+      required:
+        - company
+        - users
+        - settings
+        - lines
+    ListCompaniesRequest:
+      type: object
+      properties:
+        status:
+          type: string
+        since:
+          type: string
+        limit:
+          type: integer
+          format: int64
+        offset:
+          type: integer
+          format: int64
+        companyid:
+          type: string
+        tenant:
+          type: string
+      required:
+        - since
+        - limit
+        - offset
+        - companyid
+    ListCompaniesResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            type: string
+        total:
+          type: integer
+          format: int64
+      required:
+        - data
+        - total
+    ReceiveWebhookRequest:
+      type: object
+      properties:
+        provider:
+          type: string
+        body:
+          type: string
+      required:
+        - provider
+        - body
+    ReceiveWebhookResponse:
+      type: object
+      properties:
+        ok:
+          type: boolean
+      required:
+        - ok
+    StreamCompanyRequest:
+      type: object
+      properties:
+        companyid:
+          type: string
+        userid:
+          type: string
+      required:
+        - companyid
+        - userid
+    StreamCompanyResponse:
+      type: object
+      properties:
+    UpdateCompanyRequest:
+      type: object
+      properties:
+        companyid:
+          type: string
+        name:
+          type: string
+        legal_name:
+          type: string
+        owner:
+          type: string
+        userid:
+          type: string
+        dryrun:
+          type: boolean
+        idempotencykey:
+          type: string
+      required:
+        - companyid
+        - name
+        - userid
+        - dryrun
+        - idempotencykey
+    UpdateCompanyResponse:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        company:
+          type: string
+      required:
+        - ok
+        - company
+    UploadDocumentRequest:
+      type: object
+      properties:
+        companyid:
+          type: string
+        name:
+          type: string
+        filebase64:
+          type: string
+        ownerid:
+          type: string
+      required:
+        - companyid
+        - ownerid
+    UploadDocumentResponse:
+      type: object
+      properties:
+        ok:
+          type: boolean
+      required:
+        - ok
+    GetCompanyResponseLinesItem:
+      type: object
+      properties:
+        sku:
+          type: string
+        qty:
+          type: integer
+          format: int64
+      required:
+        - sku
+        - qty
+    GetCompanyResponseSettings:
+      type: object
+      properties:
+        remind:
+          type: boolean
+      required:
+        - remind
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

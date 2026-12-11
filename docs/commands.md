@@ -74,12 +74,41 @@ line, and writes nothing; it is refused again on every run until
 `--accept-contract`, after which the new contract is the baseline. Breaking
 is: a removed operation, schema or field; a changed field type; a field a
 request must now carry (new required, or optional → required); a field a
-response no longer promises (required → optional). A response that gains
-fields, required or not, breaks no client. Schemas are judged by where the
-operations use them (request body or parameters, response, both); one no
-operation references by its name (`<Op>Request` — GET inputs are query
-parameters —, `<Op>Response`), else both ways. `--dry-run` and `--check` apply
-both gates too, so they fail where the real build would.
+response no longer promises (required → optional); a removed parameter (path,
+query or header), one whose type changed, and one a request must now send (a
+new required parameter, or optional → required — a query input that moves to
+a header is a removal plus an addition). A response that gains fields,
+required or not, and a new optional parameter break no client. A field's or
+parameter's `format` (an array's items', `[]uuid`) breaks a request when it
+is added or changed and an answer when it is dropped or changed
+(`date-time -> none`: the client parsed a time); `nullable: true` breaks an
+answer that gains it and a request that loses it. The request body is
+compared as a whole: removed, newly required (or new and required), another
+schema for a content type, or a content type it no longer accepts
+(`multipart/form-data`) breaks; an optional new body, one no longer required
+and a new content type are additions. The successful answers (2xx, `101`)
+break when a content type goes or is another schema. Schemas are
+judged by where the operations use them (request body or parameters,
+response, both); one no operation references by its name (`<Op>Request`,
+`<Op>Response`), else both ways; an inline form schema (multipart) as the
+body it belongs to. `--dry-run` and `--check` apply both gates
+too, so they fail where the real build would.
+
+The contract is OpenAPI format 2 (`info.x-ang-openapi-format: 2`, docs/http.md
+"What api/openapi.yaml describes"): JSON names, `$ref`s to entities, path
+parameters. A previous contract without the marker is format 1 (lower-cased
+names, entities as strings, no path parameters); the first build after the
+upgrade compares the two as format 1 described the API — names matched
+case- and separator-blind, entity `$ref`s, `{}` and untyped objects read as
+the strings format 1 wrote, the inputs format 2 lists as parameters or
+`x-ang-inject` put back into `<Op>Request`, and formats, nullability, bodies
+and answers as such not compared (format 1 wrote every body as JSON) — so the change of format alone is
+no breaking change and needs no `--accept-contract`, while every break format
+1 could show still refuses the build. The build says so (`openapi: the
+previous contract predates OpenAPI format 2 …`); from the next build on, format
+2 is compared in full. While the release baseline is format 1 and the previous
+generation format 2, every change since the previous generation is gated (the
+two comparisons would not see the same things).
 
 Both gates only guard what was released. The release baseline is the
 generated files as committed at `--release-ref` (default `$ANG_RELEASE_REF`,
@@ -203,9 +232,23 @@ ang config doctor [--config-path internal/config/config.go] [--env-file .env] [-
 
 ## API / DB / Contracts
 
+### `ang openapi`
+
+Write `api/openapi.yaml` without a build: the project is compiled as `ang
+build` compiles it and the document is the one the build's OpenAPI step
+writes for the first target (byte for byte; `ang build --openapi` writes the
+same one). `--stdout` prints it, `--out file` writes it elsewhere.
+
+```bash
+ang openapi [--out api/openapi.yaml] [--stdout] [project]
+```
+
 ### `ang api-diff`
 
-Compare OpenAPI baseline vs current and print semver recommendation.
+Compare an OpenAPI baseline with the current contract by the rules of the
+build's contract gate (the same code: breaking changes, additions, the format-1
+transition) and print a semver recommendation: major when something breaks,
+minor when something was added, else patch.
 
 ```bash
 ang api-diff [--base api/openapi.base.yaml] [--current api/openapi.yaml]

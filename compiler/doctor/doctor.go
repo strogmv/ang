@@ -521,6 +521,13 @@ func suggestionForCode(code, log string) Suggestion {
 			CanAutoApply: false,
 			Patch:        defaultPatchTemplate(code),
 		}
+	case compiler.ErrCodeOperationConflict:
+		return Suggestion{
+			Code:         code,
+			Fix:          "Two operations share a route (same method — a WS is a GET — and the same path up to parameter names) or operationIds differ only in case: give one another path or method in the HTTP block, or rename it.",
+			CanAutoApply: false,
+			Patch:        defaultPatchTemplate(code),
+		}
 	case compiler.ErrCodeCUERepoNormalize:
 		return Suggestion{
 			Code:         code,

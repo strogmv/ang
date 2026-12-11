@@ -17,6 +17,11 @@ evaluate; the message names `file:line:col`. A folder is loaded strictly: no fil
 - `CUE_ENTITY_NORMALIZE_ERROR`
 - `CUE_SERVICE_NORMALIZE_ERROR`
 - `CUE_ENDPOINT_NORMALIZE_ERROR`
+- `OPERATION_CONFLICT` — two operations of the `HTTP` block are one route (the same method, a
+  WebSocket being the GET that upgrades, and the same path up to its parameter names:
+  `GET /users/{id}` and `GET /users/{userId}`), or their operationIds differ only in case
+  (`GetUser`, `getUser`: one id to case-folding tools and generated clients). Every conflict is
+  listed with both `file:line`s; give one operation another route or name
 - `CUE_REPO_NORMALIZE_ERROR`
 - `CUE_REPO_LOAD_ERROR` — `cue/repo` does not load; the line also names the finder
 - `CUE_EVENTS_LOAD_ERROR` — `cue/events` does not load, or an event in it does not decode
@@ -62,6 +67,6 @@ evaluate; the message names `file:line:col`. A folder is loaded strictly: no fil
 - `EMITTER_OPTIONS_ERROR`
 - `EMITTER_STEP_ERROR`
 - `ANG_LOCK_MISMATCH` — the running binary is not the ang revision pinned in the project's `ang.lock`; generation stops before anything is written unless `--allow-lock-mismatch` is passed
-- `CONTRACT_BREAKING_CHANGE` — the generated OpenAPI contract breaks a client of the previous generation (removed operation, schema or field, changed type, a new or newly required request field, a response field no longer required) in something the release baseline (`--release-ref`, default HEAD) has; nothing is written; rerun with `--accept-contract` after reviewing the list (`--dry-run` and `--check` report it too); docs/commands.md `ang build`
+- `CONTRACT_BREAKING_CHANGE` — the generated OpenAPI contract breaks a client of the previous generation (removed operation, schema, field or parameter, changed field or parameter type or format, a new or newly required request field or parameter, a response field no longer required or newly nullable, a request field no longer nullable, a request body removed or newly required, a body or answer content type dropped or another schema; a format-1 contract is compared as format 1 described the API, so the upgrade to format 2 alone passes) in something the release baseline (`--release-ref`, default HEAD) has; nothing is written; rerun with `--accept-contract` after reviewing the list (`--dry-run` and `--check` report it too); docs/commands.md `ang build`
 - `EMITTER_MCP_GENERATION_ERROR`
 - `EMITTER_CAPABILITY_RESOLVE_ERROR`

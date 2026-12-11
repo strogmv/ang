@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"text/template"
@@ -13,23 +12,34 @@ import (
 
 	"github.com/strogmv/ang/angir/ir"
 	"github.com/strogmv/ang/angir/normalizer"
+	"github.com/strogmv/ang/compiler/rawbody"
 )
 
-// EmitOpenAPI generates the Swagger specification.
+// OpenAPIEndpoint is one operation of the document.
 type OpenAPIEndpoint struct {
-	Endpoint  normalizer.Endpoint
+	Endpoint normalizer.Endpoint
+	// Method is the OpenAPI operation key; a WebSocket is the GET that
+	// upgrades (WebSocket true).
+	Method    string
+	WebSocket bool
 	ErrorDefs []normalizer.ErrorDef
-	Input     normalizer.Entity
 	Output    normalizer.Entity
 	// File is a file output: the 200 answer is the bytes, not a schema.
 	File *normalizer.FileOutputSpec
+	// Parameters are YAML list items (path, query, header), one per entry.
+	Parameters [][]string
+	// Body is the request body; nil when the handler reads none.
+	Body *OpenAPIBody
+	// Inject are the JSON names of inputs the server sets from the session.
+	Inject []string
 }
 
 type OpenAPIContext struct {
 	Paths        []OpenAPIPath
-	Schemas      []normalizer.Entity
+	Schemas      []OpenAPISchema
 	Title        string
 	Version      string
+	Format       int
 	ANGVersion   string
 	InputHash    string
 	CompilerHash string
@@ -40,279 +50,68 @@ type OpenAPIPath struct {
 	Endpoints []OpenAPIEndpoint
 }
 
-func (e *Emitter) EmitOpenAPI(irEndpoints []ir.Endpoint, irServices []ir.Service, irErrors []ir.Error, project *normalizer.ProjectDef) error {
-	return e.EmitOpenAPIFromNormalizerTypes(
-		IREndpointsToNormalizer(irEndpoints),
-		IRServicesToNormalizer(irServices),
-		IRErrorsToNormalizer(irErrors),
-		project,
-		e.outDir("api", "openapi.yaml"),
-	)
+// EmitOpenAPI generates api/openapi.yaml with the default auth definition.
+func (e *Emitter) EmitOpenAPI(irEndpoints []ir.Endpoint, irServices []ir.Service, irErrors []ir.Error, irEntities []ir.Entity, project *normalizer.ProjectDef) error {
+	return e.EmitOpenAPIFromIR(&ir.Schema{Endpoints: irEndpoints, Services: irServices, Errors: irErrors, Entities: irEntities}, project, nil)
 }
 
-// EmitOpenAPIFromNormalizerTypes generates OpenAPI spec from already-normalized types.
-// outPath specifies the output file; use "" to default to OutputDir/api/openapi.yaml.
-func (e *Emitter) EmitOpenAPIFromNormalizerTypes(endpoints []normalizer.Endpoint, services []normalizer.Service, errors []normalizer.ErrorDef, project *normalizer.ProjectDef, outPath string) error {
-	if outPath == "" {
-		outPath = e.outDir("api", "openapi.yaml")
+// RenderOpenAPI is api/openapi.yaml (format OpenAPIFormat) for schema, the
+// one document `ang build`, `ang build --openapi` and `ang openapi` write.
+// auth is the project's auth definition: the handlers whose generated code
+// the document reads (WebSocket handshakes, uploads, raw bodies) are
+// rendered with it.
+func (e *Emitter) RenderOpenAPI(schema *ir.Schema, project *normalizer.ProjectDef, auth *normalizer.AuthDef) ([]byte, error) {
+	if schema == nil {
+		schema = &ir.Schema{}
 	}
-
-	tmplPath := "templates/openapi.tmpl"
-	tmplContent, err := ReadTemplateByPath(tmplPath)
+	endpoints := IREndpointsToNormalizer(schema.Endpoints)
+	services := IRServicesToNormalizer(schema.Services)
+	methods := methodsByService(services)
+	wanted := map[string]bool{}
+	for _, ep := range endpoints {
+		method := methods[ep.ServiceName][ep.RPC]
+		if strings.EqualFold(ep.Method, "WS") || requestBodyEncoding(ep) == "multipart_form" || rawbody.Passthrough(method, ep.Path) {
+			wanted[ep.RPC] = true
+		}
+	}
+	wires, err := e.handlerWires(schema, auth, wanted)
 	if err != nil {
-		return fmt.Errorf("read template: %w", err)
+		return nil, err
 	}
+	return e.renderOpenAPI(endpoints, methods, IRErrorsToNormalizer(schema.Errors), IREntitiesToNormalizer(schema.Entities), project, wires)
+}
 
-	type validationRules struct {
-		Required bool
-		Email    bool
-		URL      bool
-		Min      *float64
-		Max      *float64
-		Len      *float64
-		Gte      *float64
-		Lte      *float64
+func methodsByService(services []normalizer.Service) map[string]map[string]normalizer.Method {
+	out := make(map[string]map[string]normalizer.Method)
+	for _, svc := range services {
+		methods := make(map[string]normalizer.Method)
+		for _, m := range svc.Methods {
+			methods[m.Name] = m
+		}
+		out[svc.Name] = methods
 	}
-	parseValidateTag := func(tag string) validationRules {
-		var rules validationRules
-		parts := strings.Split(tag, ",")
-		for _, raw := range parts {
-			part := strings.TrimSpace(raw)
-			if part == "" {
-				continue
-			}
-			switch part {
-			case "required":
-				rules.Required = true
-				continue
-			case "email":
-				rules.Email = true
-				continue
-			case "url":
-				rules.URL = true
-				continue
-			}
-			kv := strings.SplitN(part, "=", 2)
-			if len(kv) != 2 {
-				continue
-			}
-			key := strings.TrimSpace(kv[0])
-			val := strings.TrimSpace(kv[1])
-			if val == "" {
-				continue
-			}
-			num, err := strconv.ParseFloat(val, 64)
-			if err != nil {
-				continue
-			}
-			switch key {
-			case "min":
-				rules.Min = &num
-			case "max":
-				rules.Max = &num
-			case "len":
-				rules.Len = &num
-			case "gte":
-				rules.Gte = &num
-			case "lte":
-				rules.Lte = &num
-			}
-		}
-		return rules
-	}
-	requiredField := func(f normalizer.Field) bool {
-		rules := parseValidateTag(f.ValidateTag)
-		return !f.IsOptional || rules.Required
-	}
-	openAPIRules := func(f normalizer.Field) []string {
-		rules := parseValidateTag(f.ValidateTag)
-		isString := f.Type == "string"
-		isNumber := f.Type == "int" || f.Type == "int64" || f.Type == "float64" || f.Type == "float32" || f.Type == "float"
-		var minVal *float64
-		var maxVal *float64
-		if rules.Min != nil {
-			minVal = rules.Min
-		}
-		if rules.Gte != nil && (minVal == nil || *rules.Gte > *minVal) {
-			minVal = rules.Gte
-		}
-		if rules.Max != nil {
-			maxVal = rules.Max
-		}
-		if rules.Lte != nil && (maxVal == nil || *rules.Lte < *maxVal) {
-			maxVal = rules.Lte
-		}
-		var out []string
-		if isString {
-			if rules.Len != nil {
-				out = append(out, fmt.Sprintf("minLength: %d", int(*rules.Len)))
-				out = append(out, fmt.Sprintf("maxLength: %d", int(*rules.Len)))
-			} else {
-				if minVal != nil {
-					out = append(out, fmt.Sprintf("minLength: %d", int(*minVal)))
-				}
-				if maxVal != nil {
-					out = append(out, fmt.Sprintf("maxLength: %d", int(*maxVal)))
-				}
-			}
-		}
-		if isNumber {
-			if minVal != nil {
-				out = append(out, fmt.Sprintf("minimum: %s", strings.TrimRight(strings.TrimRight(fmt.Sprintf("%f", *minVal), "0"), ".")))
-			}
-			if maxVal != nil {
-				out = append(out, fmt.Sprintf("maximum: %s", strings.TrimRight(strings.TrimRight(fmt.Sprintf("%f", *maxVal), "0"), ".")))
-			}
-		}
-		return out
-	}
-	openAPIFieldFormat := func(f normalizer.Field) string {
-		rules := parseValidateTag(f.ValidateTag)
-		if f.Type == "string" {
-			if rules.Email {
-				return "email"
-			}
-			if rules.URL {
-				return "uri"
-			}
-		}
-		return ""
-	}
-	openAPIRequiredFields := func(entity normalizer.Entity) []string {
-		var fields []string
-		for _, f := range entity.Fields {
-			if requiredField(f) {
-				fields = append(fields, strings.ToLower(f.Name))
-			}
-		}
-		return fields
-	}
+	return out
+}
 
+// requestBodyEncoding is the endpoint's request_body ("multipart_form", or ""
+// for JSON).
+func requestBodyEncoding(ep normalizer.Endpoint) string {
+	v, _ := ep.Metadata["request_body"].(string)
+	return strings.TrimSpace(v)
+}
+
+// renderOpenAPI renders the document; entities are the domain entities
+// fields may reference, wires what the handlers read (handlerWires).
+func (e *Emitter) renderOpenAPI(endpoints []normalizer.Endpoint, methodsByService map[string]map[string]normalizer.Method, errors []normalizer.ErrorDef, entities []normalizer.Entity, project *normalizer.ProjectDef, wires map[string]handlerWire) ([]byte, error) {
+	tmplContent, err := ReadTemplateByPath("templates/openapi.tmpl")
+	if err != nil {
+		return nil, fmt.Errorf("read template: %w", err)
+	}
 	funcMap := e.getSharedFuncMap()
 	funcMap["YAMLQuote"] = strconv.Quote
-	funcMap["Lower"] = strings.ToLower
-	funcMap["IsArray"] = func(goType string) bool {
-		return strings.HasPrefix(goType, "[]")
-	}
-	funcMap["QueryParam"] = func(f normalizer.Field) *normalizer.QueryParamSpec {
-		return normalizer.FieldQueryParam(f.Metadata)
-	}
-	funcMap["QueryParamFields"] = func(ent normalizer.Entity) []normalizer.Field {
-		var out []normalizer.Field
-		for _, f := range ent.Fields {
-			if normalizer.FieldQueryParam(f.Metadata) != nil || normalizer.FieldHeaderName(f.Metadata) != "" {
-				out = append(out, f)
-			}
-		}
-		return out
-	}
-	funcMap["OpenAPIQueryParam"] = openAPIQueryParamLines
-	funcMap["HeaderParam"] = func(f normalizer.Field) string {
-		return normalizer.FieldHeaderName(f.Metadata)
-	}
-	funcMap["OpenAPIType"] = func(goType string) string {
-		if strings.HasPrefix(goType, "[]") {
-			return "array"
-		}
-		switch goType {
-		case "int", "int64":
-			return "integer"
-		case "float64", "float32":
-			return "number"
-		case "bool":
-			return "boolean"
-		case "time.Time":
-			return "string"
-		default:
-			return "string"
-		}
-	}
-	funcMap["OpenAPIFormat"] = func(goType string) string {
-		switch goType {
-		case "int", "int64":
-			return "int64"
-		case "float64", "float32":
-			return "double"
-		case "time.Time":
-			return "date-time"
-		default:
-			return ""
-		}
-	}
-	funcMap["OpenAPIFieldFormat"] = func(f normalizer.Field) string {
-		if format := openAPIFieldFormat(f); format != "" {
-			return format
-		}
-		return ""
-	}
-	funcMap["OpenAPIRules"] = func(f normalizer.Field) []string {
-		return openAPIRules(f)
-	}
-	funcMap["OpenAPIRequiredFields"] = func(entity normalizer.Entity) []string {
-		return openAPIRequiredFields(entity)
-	}
-	funcMap["IsRequiredField"] = func(f normalizer.Field) bool {
-		return requiredField(f)
-	}
-	// A field with a nested shape (an inline object, a list of them, a typed
-	// map, a list of lists or maps) is written as a schema of its own:
-	// $ref to the nested type, additionalProperties for maps.
-	typedMapValue := func(goType string) string {
-		elem := strings.TrimPrefix(goType, "map[string]")
-		if elem == goType || elem == "any" || elem == "interface{}" {
-			return ""
-		}
-		return elem
-	}
-	var schemaLines func(goType, named, indent string) []string
-	schemaLines = func(goType, named, indent string) []string {
-		if elem := typedMapValue(goType); elem != "" {
-			return append([]string{indent + "type: object", indent + "additionalProperties:"}, schemaLines(elem, named, indent+"  ")...)
-		}
-		if elem := strings.TrimPrefix(goType, "[]"); elem != goType {
-			return append([]string{indent + "type: array", indent + "items:"}, schemaLines(elem, named, indent+"  ")...)
-		}
-		if named != "" && goType == named {
-			return []string{indent + "$ref: '#/components/schemas/" + named + "'"}
-		}
-		lines := []string{indent + "type: " + funcMap["OpenAPIType"].(func(string) string)(goType)}
-		if format := funcMap["OpenAPIFormat"].(func(string) string)(goType); format != "" {
-			lines = append(lines, indent+"format: "+format)
-		}
-		return lines
-	}
-	funcMap["OpenAPIStructured"] = func(f normalizer.Field) bool {
-		shape := normalizer.FieldShape(f)
-		if f.ItemTypeName != "" && len(f.ItemFields) > 0 {
-			return true
-		}
-		if typedMapValue(shape) != "" {
-			return true
-		}
-		elem := strings.TrimPrefix(shape, "[]")
-		return elem != shape && (strings.HasPrefix(elem, "[]") || typedMapValue(elem) != "")
-	}
-	funcMap["OpenAPIFieldSchema"] = func(f normalizer.Field) []string {
-		named := ""
-		if len(f.ItemFields) > 0 {
-			named = f.ItemTypeName
-		}
-		return schemaLines(normalizer.FieldShape(f), named, "")
-	}
-	funcMap["OpenAPIItemsType"] = func(goType string) string {
-		if strings.HasPrefix(goType, "[]") {
-			return strings.TrimPrefix(goType, "[]")
-		}
-		return ""
-	}
-
 	t, err := template.New("openapi").Funcs(funcMap).Parse(string(tmplContent))
 	if err != nil {
-		return fmt.Errorf("parse template: %w", err)
-	}
-
-	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
-		return fmt.Errorf("mkdir: %w", err)
+		return nil, fmt.Errorf("parse template: %w", err)
 	}
 
 	errMap := make(map[string]normalizer.ErrorDef)
@@ -320,73 +119,74 @@ func (e *Emitter) EmitOpenAPIFromNormalizerTypes(endpoints []normalizer.Endpoint
 		errMap[e.Name] = e
 	}
 
-	methodsByService := make(map[string]map[string]normalizer.Method)
-	for _, svc := range services {
-		methods := make(map[string]normalizer.Method)
-		for _, m := range svc.Methods {
-			methods[m.Name] = m
-		}
-		methodsByService[svc.Name] = methods
-	}
-
+	doc := newOpenAPIDoc(entities)
 	var apiEndpoints []OpenAPIEndpoint
-	schemaMap := make(map[string]normalizer.Entity)
-	nestedMap := make(map[string]normalizer.Entity)
+	var operationTypes, nestedTypes []string
+	// bodies are the request body fields per input schema: two endpoints of
+	// one operation (an old path kept for a release) may bind different
+	// fields from their paths, so the schema holds the union.
+	bodies := map[string][]normalizer.Field{}
+	var bodyOrder []string
 	for _, ep := range endpoints {
-		methods := methodsByService[ep.ServiceName]
-		method, ok := methods[ep.RPC]
+		method, ok := methodsByService[ep.ServiceName][ep.RPC]
 		if ok {
 			ep.Errors = method.Throws
 			ep.Pagination = method.Pagination
-			if method.Input.Name != "" {
-				schemaMap[method.Input.Name] = method.Input
-				for _, nested := range nestedEntitiesFromEntity(method.Input) {
-					nestedMap[nested.Name] = nested
-				}
-			}
-			if method.Output.Name != "" && normalizer.MethodFileOutput(method.Metadata) == nil {
-				schemaMap[method.Output.Name] = method.Output
-				for _, nested := range nestedEntitiesFromEntity(method.Output) {
-					nestedMap[nested.Name] = nested
-				}
-			}
 		}
-
-		var defs []normalizer.ErrorDef
+		websocket := strings.EqualFold(ep.Method, "WS")
+		oe := OpenAPIEndpoint{Endpoint: ep, Method: strings.ToLower(ep.Method), WebSocket: websocket}
+		if websocket {
+			oe.Method = "get"
+		}
 		for _, name := range ep.Errors {
-			if def, ok := errMap[name]; ok {
-				defs = append(defs, def)
+			status := errMap[name].HTTPStatus
+			if def, found := errMap[name]; found && status != 0 && status != 400 && status != 401 && !hasErrorStatus(oe.ErrorDefs, status) {
+				oe.ErrorDefs = append(oe.ErrorDefs, def)
 			}
 		}
-		oe := OpenAPIEndpoint{
-			Endpoint:  ep,
-			ErrorDefs: defs,
+		wire := doc.operation(ep, method, websocket, wires[ep.RPC])
+		oe.Parameters, oe.Inject, oe.Body = wire.Parameters, wire.Inject, wire.Body
+		if wire.BodySchema != "" {
+			if _, seen := bodies[wire.BodySchema]; !seen {
+				bodyOrder = append(bodyOrder, wire.BodySchema)
+			}
+			bodies[wire.BodySchema] = unionFields(bodies[wire.BodySchema], wire.BodyFields)
 		}
 		if ok {
-			oe.Input = method.Input
 			oe.Output = method.Output
 			oe.File = normalizer.MethodFileOutput(method.Metadata)
+			if method.Output.Name != "" && oe.File == nil && !websocket {
+				doc.addObject(method.Output)
+				operationTypes = append(operationTypes, method.Output.Name)
+				for _, nested := range normalizer.CollectNestedTypes(method.Output.Fields) {
+					nestedTypes = append(nestedTypes, nested.Name)
+				}
+			}
 		}
 		apiEndpoints = append(apiEndpoints, oe)
 	}
+	for _, name := range bodyOrder {
+		body := normalizer.Entity{Name: name, Fields: bodies[name]}
+		doc.addObject(body)
+		operationTypes = append(operationTypes, name)
+		for _, nested := range normalizer.CollectNestedTypes(body.Fields) {
+			nestedTypes = append(nestedTypes, nested.Name)
+		}
+	}
+	doc.flushEntities()
+	if doc.err != nil {
+		return nil, doc.err
+	}
+	var entityTypes []string
+	for name := range doc.schemas {
+		if _, isEntity := doc.entities[name]; isEntity {
+			entityTypes = append(entityTypes, name)
+		}
+	}
+	// Operation types, their nested types, entities, then the nested types
+	// of entities (whatever is left), each group sorted.
+	schemas := doc.sorted(operationTypes, nestedTypes, entityTypes, doc.order)
 
-	var schemas []normalizer.Entity
-	schemaNames := make([]string, 0, len(schemaMap))
-	for name := range schemaMap {
-		schemaNames = append(schemaNames, name)
-	}
-	sort.Strings(schemaNames)
-	for _, name := range schemaNames {
-		schemas = append(schemas, schemaMap[name])
-	}
-	nestedNames := make([]string, 0, len(nestedMap))
-	for name := range nestedMap {
-		nestedNames = append(nestedNames, name)
-	}
-	sort.Strings(nestedNames)
-	for _, name := range nestedNames {
-		schemas = append(schemas, nestedMap[name])
-	}
 	pathIndex := make(map[string]int)
 	apiPaths := make([]OpenAPIPath, 0, len(apiEndpoints))
 	for _, endpoint := range apiEndpoints {
@@ -416,19 +216,55 @@ func (e *Emitter) EmitOpenAPIFromNormalizerTypes(endpoints []normalizer.Endpoint
 		Schemas:      schemas,
 		Title:        title,
 		Version:      version,
+		Format:       OpenAPIFormat,
 		ANGVersion:   e.Version,
 		InputHash:    e.InputHash,
 		CompilerHash: e.CompilerHash,
 	}
 	if err := t.Execute(&buf, ctx); err != nil {
-		return fmt.Errorf("execute template: %w", err)
+		return nil, fmt.Errorf("execute template: %w", err)
 	}
+	return buf.Bytes(), nil
+}
 
-	if err := WriteFileIfChanged(outPath, buf.Bytes(), 0o644); err != nil {
-		return fmt.Errorf("write file: %w", err)
+func hasErrorStatus(defs []normalizer.ErrorDef, status int) bool {
+	for _, def := range defs {
+		if def.HTTPStatus == status {
+			return true
+		}
 	}
-	logGenerated("Generated OpenAPI Spec: %s\n", outPath)
-	return nil
+	return false
+}
+
+// unionFields adds the fields of more that fields lacks; a field is required
+// only where every endpoint requires it.
+func unionFields(fields, more []normalizer.Field) []normalizer.Field {
+	if fields == nil {
+		return append([]normalizer.Field(nil), more...)
+	}
+	present := map[string]bool{}
+	for _, f := range more {
+		present[f.Name] = true
+	}
+	for i := range fields {
+		if !present[fields[i].Name] {
+			fields[i].IsOptional = true
+		}
+	}
+	for _, f := range more {
+		found := false
+		for _, existing := range fields {
+			if existing.Name == f.Name {
+				found = true
+				break
+			}
+		}
+		if !found {
+			f.IsOptional = true
+			fields = append(fields, f)
+		}
+	}
+	return fields
 }
 
 // EmitAsyncAPI generates the AsyncAPI specification for events.
@@ -544,17 +380,19 @@ func rateLimitsFromIR(primary *ir.RateLimit, stack []ir.RateLimit) (*normalizer.
 // OpenAPI parameter, one YAML line each, relative to the list item.
 func openAPIQueryParamLines(f normalizer.Field) []string {
 	if header := normalizer.FieldHeaderName(f.Metadata); header != "" {
-		lines := []string{"- in: header", "  name: " + header}
+		lines := []string{"- in: header", "  name: " + yamlName(header)}
 		if !f.IsOptional {
 			lines = append(lines, "  required: true")
 		}
-		return append(lines, "  schema:", "    type: string")
+		// x-ang-field: the input field the header fills (the contract gate
+		// matches it to the body field a format-1 document listed).
+		return append(lines, "  schema:", "    type: string", "  x-ang-field: "+yamlName(JSONName(f.Name)))
 	}
 	spec := normalizer.FieldQueryParam(f.Metadata)
 	if spec == nil {
 		return nil
 	}
-	lines := []string{"- in: query", "  name: " + queryParamName(f, spec)}
+	lines := []string{"- in: query", "  name: " + yamlName(queryParamName(f, spec))}
 	if spec.Required {
 		lines = append(lines, "  required: true")
 	}

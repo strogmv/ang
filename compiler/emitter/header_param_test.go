@@ -54,7 +54,7 @@ func TestHeaderInputsAreReadFromTheHeaderOnly(t *testing.T) {
 	if err := em.EmitHTTPFromIR(schema, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := em.EmitOpenAPI(schema.Endpoints, schema.Services, nil, nil); err != nil {
+	if err := em.EmitOpenAPI(schema.Endpoints, schema.Services, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := em.EmitFrontendSDK(nil, schema.Services, schema.Endpoints, nil, nil, nil); err != nil {

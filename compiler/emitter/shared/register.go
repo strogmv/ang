@@ -12,6 +12,7 @@ type RegisterInput struct {
 	Em         *emitter.Emitter
 	IRSchema   *ir.Schema
 	ProjectDef *contracts.ProjectDef
+	AuthDef    *contracts.AuthDef
 }
 
 func Register(registry *generator.StepRegistry, in RegisterInput) {
@@ -23,7 +24,7 @@ func Register(registry *generator.StepRegistry, in RegisterInput) {
 		Name:     "OpenAPI",
 		Requires: []compiler.Capability{compiler.CapabilityHTTP},
 		Run: func() error {
-			return in.Em.EmitOpenAPIFromIR(in.IRSchema, in.ProjectDef)
+			return in.Em.EmitOpenAPIFromIR(in.IRSchema, in.ProjectDef, in.AuthDef)
 		},
 	})
 	registry.Register(generator.Step{

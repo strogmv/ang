@@ -4,6 +4,7 @@ info:
   version: "0.1.0"
   x-ang-version: 0.2.2
   x-ang-compiler-hash: c6ff969c4f849a3d43096b736ea8243bff5fb2015fae31865c80a26ea3379894
+  x-ang-openapi-format: 2
 paths:
   /assistant/chat:
     post:
@@ -59,12 +60,8 @@ paths:
     get:
       summary: GetProfile
       operationId: GetProfile
-      parameters:
-        - in: query
-          name: userid
-          required: true
-          schema:
-            type: string
+      x-ang-inject:
+        - userId
       responses:
         '200':
           description: OK
@@ -86,11 +83,12 @@ paths:
       summary: UpdateProfile
       operationId: UpdateProfile
       requestBody:
-        required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/UpdateProfileRequest'
+      x-ang-inject:
+        - userId
       responses:
         '200':
           description: OK
@@ -137,12 +135,14 @@ paths:
     delete:
       summary: DeleteComment
       operationId: DeleteComment
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/DeleteCommentRequest'
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      x-ang-inject:
+        - userId
       responses:
         '200':
           description: OK
@@ -163,12 +163,20 @@ paths:
     put:
       summary: UpdateComment
       operationId: UpdateComment
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
       requestBody:
         required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/UpdateCommentRequest'
+      x-ang-inject:
+        - userId
       responses:
         '200':
           description: OK
@@ -192,11 +200,6 @@ paths:
       operationId: ListMyPosts
       parameters:
         - in: query
-          name: userid
-          required: true
-          schema:
-            type: string
-        - in: query
           name: status
           schema:
             type: string
@@ -210,6 +213,8 @@ paths:
           name: offset
           schema:
             type: integer
+      x-ang-inject:
+        - userId
       x-auth-roles:
         - author
         - admin
@@ -273,6 +278,8 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/CreatePostRequest'
+      x-ang-inject:
+        - userId
       x-auth-roles:
         - author
         - admin
@@ -297,12 +304,12 @@ paths:
     delete:
       summary: DeletePost
       operationId: DeletePost
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/DeletePostRequest'
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
       x-auth-roles:
         - author
         - admin
@@ -326,8 +333,13 @@ paths:
     put:
       summary: UpdatePost
       operationId: UpdatePost
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
       requestBody:
-        required: true
         content:
           application/json:
             schema:
@@ -356,12 +368,12 @@ paths:
     post:
       summary: ArchivePost
       operationId: ArchivePost
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ArchivePostRequest'
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
       x-auth-roles:
         - author
         - admin
@@ -386,12 +398,12 @@ paths:
     post:
       summary: PublishPost
       operationId: PublishPost
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PublishPostRequest'
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
       x-auth-roles:
         - admin
       responses:
@@ -415,12 +427,12 @@ paths:
     post:
       summary: SubmitPost
       operationId: SubmitPost
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/SubmitPostRequest'
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
       x-auth-roles:
         - author
         - admin
@@ -446,8 +458,8 @@ paths:
       summary: ListComments
       operationId: ListComments
       parameters:
-        - in: query
-          name: postid
+        - in: path
+          name: postID
           required: true
           schema:
             type: string
@@ -479,12 +491,20 @@ paths:
     post:
       summary: CreateComment
       operationId: CreateComment
+      parameters:
+        - in: path
+          name: postID
+          required: true
+          schema:
+            type: string
       requestBody:
         required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/CreateCommentRequest'
+      x-ang-inject:
+        - userId
       responses:
         '200':
           description: OK
@@ -507,7 +527,7 @@ paths:
       summary: GetPost
       operationId: GetPost
       parameters:
-        - in: query
+        - in: path
           name: slug
           required: true
           schema:
@@ -599,12 +619,12 @@ paths:
     delete:
       summary: DeleteTag
       operationId: DeleteTag
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/DeleteTagRequest'
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
       x-auth-roles:
         - admin
       responses:
@@ -627,8 +647,13 @@ paths:
     put:
       summary: UpdateTag
       operationId: UpdateTag
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
       requestBody:
-        required: true
         content:
           application/json:
             schema:
@@ -722,13 +747,6 @@ components:
           type: integer
         errors:
           type: object
-    ArchivePostRequest:
-      type: object
-      properties:
-        id:
-          type: string
-      required:
-        - id
     ArchivePostResponse:
       type: object
       properties:
@@ -739,7 +757,7 @@ components:
     ChatWithAssistantRequest:
       type: object
       properties:
-        userid:
+        userId:
           type: string
           minLength: 2
           maxLength: 120
@@ -752,25 +770,25 @@ components:
           items:
             $ref: '#/components/schemas/ChatWithAssistantRequestMessagesItem'
       required:
-        - userid
+        - userId
         - message
     ChatWithAssistantResponse:
       type: object
       properties:
         content:
           type: string
-        finishreason:
+        finishReason:
           type: string
-        toolcalls:
+        toolCalls:
           type: integer
           format: int64
-        prompttokens:
+        promptTokens:
           type: integer
           format: int64
-        completiontokens:
+        completionTokens:
           type: integer
           format: int64
-        totaltokens:
+        totalTokens:
           type: integer
           format: int64
       required:
@@ -778,18 +796,12 @@ components:
     CreateCommentRequest:
       type: object
       properties:
-        postid:
-          type: string
         content:
           type: string
           minLength: 1
           maxLength: 1000
-        userid:
-          type: string
       required:
-        - postid
         - content
-        - userid
     CreateCommentResponse:
       type: object
       properties:
@@ -806,8 +818,6 @@ components:
           maxLength: 200
         content:
           type: string
-        userid:
-          type: string
         tags:
           type: array
           items:
@@ -815,7 +825,6 @@ components:
       required:
         - title
         - content
-        - userid
     CreatePostResponse:
       type: object
       properties:
@@ -847,16 +856,6 @@ components:
       required:
         - id
         - slug
-    DeleteCommentRequest:
-      type: object
-      properties:
-        id:
-          type: string
-        userid:
-          type: string
-      required:
-        - id
-        - userid
     DeleteCommentResponse:
       type: object
       properties:
@@ -864,13 +863,6 @@ components:
           type: boolean
       required:
         - ok
-    DeletePostRequest:
-      type: object
-      properties:
-        id:
-          type: string
-      required:
-        - id
     DeletePostResponse:
       type: object
       properties:
@@ -878,13 +870,6 @@ components:
           type: boolean
       required:
         - ok
-    DeleteTagRequest:
-      type: object
-      properties:
-        id:
-          type: string
-      required:
-        - id
     DeleteTagResponse:
       type: object
       properties:
@@ -892,19 +877,6 @@ components:
           type: boolean
       required:
         - ok
-    GetPostRequest:
-      type: object
-      properties:
-        slug:
-          type: string
-        limit:
-          type: integer
-          format: int64
-        offset:
-          type: integer
-          format: int64
-      required:
-        - slug
     GetPostResponse:
       type: object
       properties:
@@ -918,9 +890,9 @@ components:
           type: string
         excerpt:
           type: string
-        authorid:
+        authorId:
           type: string
-        createdat:
+        createdAt:
           type: string
         tags:
           type: array
@@ -930,16 +902,9 @@ components:
         - id
         - title
         - content
-        - authorid
-        - createdat
+        - authorId
+        - createdAt
         - tags
-    GetProfileRequest:
-      type: object
-      properties:
-        userid:
-          type: string
-      required:
-        - userid
     GetProfileResponse:
       type: object
       properties:
@@ -951,31 +916,16 @@ components:
           type: string
         role:
           type: string
-        avatarurl:
+        avatarUrl:
           type: string
-        createdat:
+        createdAt:
           type: string
       required:
         - id
         - email
         - name
         - role
-        - createdat
-    ListCommentsRequest:
-      type: object
-      properties:
-        postid:
-          type: string
-        limit:
-          type: integer
-          format: int64
-        offset:
-          type: integer
-          format: int64
-      required:
-        - postid
-        - limit
-        - offset
+        - createdAt
     ListCommentsResponse:
       type: object
       properties:
@@ -989,23 +939,6 @@ components:
       required:
         - data
         - total
-    ListMyPostsRequest:
-      type: object
-      properties:
-        userid:
-          type: string
-        status:
-          type: string
-        limit:
-          type: integer
-          format: int64
-        offset:
-          type: integer
-          format: int64
-      required:
-        - userid
-        - limit
-        - offset
     ListMyPostsResponse:
       type: object
       properties:
@@ -1015,20 +948,6 @@ components:
             $ref: '#/components/schemas/ListMyPostsResponseData'
       required:
         - data
-    ListPostsRequest:
-      type: object
-      properties:
-        tag:
-          type: string
-        limit:
-          type: integer
-          format: int64
-        offset:
-          type: integer
-          format: int64
-      required:
-        - limit
-        - offset
     ListPostsResponse:
       type: object
       properties:
@@ -1042,15 +961,6 @@ components:
       required:
         - data
         - total
-    ListTagsRequest:
-      type: object
-      properties:
-        limit:
-          type: integer
-          format: int64
-        offset:
-          type: integer
-          format: int64
     ListTagsResponse:
       type: object
       properties:
@@ -1073,23 +983,16 @@ components:
     LoginResponse:
       type: object
       properties:
-        accesstoken:
+        accessToken:
           type: string
-        refreshtoken:
+        refreshToken:
           type: string
         user:
           $ref: '#/components/schemas/LoginResponseUser'
       required:
-        - accesstoken
-        - refreshtoken
+        - accessToken
+        - refreshToken
         - user
-    PublishPostRequest:
-      type: object
-      properties:
-        id:
-          type: string
-      required:
-        - id
     PublishPostResponse:
       type: object
       properties:
@@ -1134,18 +1037,18 @@ components:
           type: string
         name:
           type: string
-        invitername:
+        inviterName:
           type: string
           minLength: 2
           maxLength: 120
-        inviteurl:
+        inviteUrl:
           type: string
           minLength: 12
           maxLength: 500
       required:
         - email
-        - invitername
-        - inviteurl
+        - inviterName
+        - inviteUrl
     SendInvitationEmailResponse:
       type: object
       properties:
@@ -1160,13 +1063,13 @@ components:
           type: string
         name:
           type: string
-        reseturl:
+        resetUrl:
           type: string
           minLength: 12
           maxLength: 500
       required:
         - email
-        - reseturl
+        - resetUrl
     SendPasswordResetEmailResponse:
       type: object
       properties:
@@ -1174,13 +1077,6 @@ components:
           type: boolean
       required:
         - ok
-    SubmitPostRequest:
-      type: object
-      properties:
-        id:
-          type: string
-      required:
-        - id
     SubmitPostResponse:
       type: object
       properties:
@@ -1191,18 +1087,12 @@ components:
     UpdateCommentRequest:
       type: object
       properties:
-        id:
-          type: string
         content:
           type: string
           minLength: 1
           maxLength: 1000
-        userid:
-          type: string
       required:
-        - id
         - content
-        - userid
     UpdateCommentResponse:
       type: object
       properties:
@@ -1213,16 +1103,12 @@ components:
     UpdatePostRequest:
       type: object
       properties:
-        id:
-          type: string
         title:
           type: string
           minLength: 5
           maxLength: 200
         content:
           type: string
-      required:
-        - id
     UpdatePostResponse:
       type: object
       properties:
@@ -1233,16 +1119,12 @@ components:
     UpdateProfileRequest:
       type: object
       properties:
-        userid:
-          type: string
         name:
           type: string
           minLength: 2
           maxLength: 100
-        avatarurl:
+        avatarUrl:
           type: string
-      required:
-        - userid
     UpdateProfileResponse:
       type: object
       properties:
@@ -1253,16 +1135,12 @@ components:
     UpdateTagRequest:
       type: object
       properties:
-        id:
-          type: string
         name:
           type: string
           minLength: 2
           maxLength: 50
         description:
           type: string
-      required:
-        - id
     UpdateTagResponse:
       type: object
       properties:
@@ -1300,15 +1178,15 @@ components:
           type: string
         content:
           type: string
-        userid:
+        userId:
           type: string
-        createdat:
+        createdAt:
           type: string
       required:
         - id
         - content
-        - userid
-        - createdat
+        - userId
+        - createdAt
     ListMyPostsResponseData:
       type: object
       properties:
@@ -1318,13 +1196,13 @@ components:
           type: string
         status:
           type: string
-        createdat:
+        createdAt:
           type: string
       required:
         - id
         - title
         - status
-        - createdat
+        - createdAt
     ListPostsResponseData:
       type: object
       properties:
@@ -1334,16 +1212,16 @@ components:
           type: string
         slug:
           type: string
-        authorid:
+        authorId:
           type: string
-        createdat:
+        createdAt:
           type: string
       required:
         - id
         - title
         - slug
-        - authorid
-        - createdat
+        - authorId
+        - createdAt
     ListTagsResponseData:
       type: object
       properties:

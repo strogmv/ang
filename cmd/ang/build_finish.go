@@ -109,19 +109,15 @@ func (r *buildRun) finishStaged() bool {
 		return false
 	}
 	if r.output.WithOpenAPI {
+		// The document the OpenAPI step writes for the first target.
 		openapiPath := filepath.Join(manifestRoot, "api", "openapi.yaml")
-		openapiEm := &emitter.Emitter{
-			OutputDir: filepath.Join(r.projectPath, "api"),
-			Version:   compiler.Version,
+		data, oErr := renderTargetOpenAPI(r.irSchema, r.in, r.in.targetDefs[0], r.goModule)
+		if oErr == nil {
+			if oErr = os.MkdirAll(filepath.Dir(openapiPath), 0o755); oErr == nil {
+				oErr = emitter.WriteFileIfChanged(openapiPath, data, 0o644)
+			}
 		}
-		normalized := r.compiled.Normalized
-		if oErr := openapiEm.EmitOpenAPIFromNormalizerTypes(
-			normalized.Endpoints,
-			normalized.Services,
-			normalized.Errors,
-			&normalized.Project,
-			openapiPath,
-		); oErr != nil {
+		if oErr != nil {
 			r.logText("Warning: openapi generation failed: %v", oErr)
 		} else {
 			r.logText("OpenAPI spec written to %s", openapiPath)

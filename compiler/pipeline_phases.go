@@ -361,6 +361,9 @@ func runNormalizePhase(basePath string, parsed ParsePhaseOutput, opts PipelineOp
 			return out, WrapContractError(StageCUE, ErrCodeCUEEndpointNormalize, "validate endpoint policy", msg)
 		}
 	}
+	if err := checkOperationConflicts(endpoints); err != nil {
+		return out, WrapContractError(StageCUE, ErrCodeOperationConflict, "check operations", err)
+	}
 	repos, err := n.ExtractRepositories(parsed.Arch)
 	if err != nil {
 		return out, WrapContractError(StageCUE, ErrCodeCUERepoNormalize, "extract repositories", err)

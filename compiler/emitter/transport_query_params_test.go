@@ -202,7 +202,7 @@ func TestOpenAPIDescribesTypedQueryParams(t *testing.T) {
 	root := t.TempDir()
 	em := New(root, filepath.Join(root, "sdk"), "templates")
 	schema := queryParamSchema()
-	if err := em.EmitOpenAPI(schema.Endpoints, schema.Services, nil, nil); err != nil {
+	if err := em.EmitOpenAPI(schema.Endpoints, schema.Services, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(filepath.Join(root, "api", "openapi.yaml"))

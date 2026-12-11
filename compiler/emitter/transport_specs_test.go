@@ -1,27 +1,20 @@
 package emitter
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/strogmv/ang/angir/normalizer"
+	"github.com/strogmv/ang/angir/ir"
 	"gopkg.in/yaml.v3"
 )
 
 func TestEmitOpenAPICombinesMethodsForSamePath(t *testing.T) {
 	root := t.TempDir()
-	out := filepath.Join(root, "api", "openapi.yaml")
 	emitter := New(root, root, "templates")
-	endpoints := []normalizer.Endpoint{
+	data, err := emitter.RenderOpenAPI(&ir.Schema{Endpoints: []ir.Endpoint{
 		{Method: "GET", Path: "/api/items/{id}", RPC: "GetItem"},
 		{Method: "DELETE", Path: "/api/items/{id}", RPC: "DeleteItem"},
-	}
-	if err := emitter.EmitOpenAPIFromNormalizerTypes(endpoints, nil, nil, nil, out); err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(out)
+	}}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

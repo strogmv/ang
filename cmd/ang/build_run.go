@@ -186,24 +186,7 @@ func (r *buildRun) compile() bool {
 		r.goModule = "github.com/strogmv/ang"
 	}
 
-	var projectDefVal normalizer.ProjectDef
-	if in.projectDef != nil {
-		projectDefVal = *in.projectDef
-	}
-	var cfgDefVal normalizer.ConfigDef
-	if in.cfgDef != nil {
-		cfgDefVal = *in.cfgDef
-	}
-
-	compiled, err := compiler.CompileForEmit(r.projectPath, compiler.PipelineOptions{CueRoot: in.cueRoot}, compiler.CompileForEmitOptions{
-		Config:      cfgDefVal,
-		Auth:        in.authDef,
-		RBAC:        in.rbacDef,
-		Views:       in.views,
-		Project:     projectDefVal,
-		InfraValues: in.infraValues,
-		Templates:   in.templatesCatalog,
-	})
+	compiled, err := compiler.CompileForEmit(r.projectPath, compiler.PipelineOptions{CueRoot: in.cueRoot}, in.emitOptions())
 	if err != nil {
 		if ce, ok := err.(*compiler.ContractError); ok {
 			r.fail(ce.Stage, ce.Code, ce.Op, ce.Err)
