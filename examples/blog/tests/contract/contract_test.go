@@ -37,6 +37,12 @@ func contractToken() string {
 	return os.Getenv("CONTRACT_TOKEN")
 }
 
+// contractCookie is a Cookie header (sid=…) of a signed-in session: with
+// opaque sessions the session cookie is the only credential.
+func contractCookie() string {
+	return os.Getenv("CONTRACT_COOKIE")
+}
+
 func contractRefreshToken() string {
 	return os.Getenv("CONTRACT_REFRESH_TOKEN")
 }
@@ -79,9 +85,42 @@ func fillPathParamsRequired(t *testing.T, path string) string {
 type authState struct {
 	accessToken  string
 	refreshToken string
+	cookie       string
 	email        string
 	password     string
 	ready        bool
+}
+
+// apply signs a request in with what the server gave: the session cookies
+// and, where the answer carried one, the bearer token.
+func (a authState) apply(h http.Header) {
+	if a.cookie != "" {
+		h.Set("Cookie", a.cookie)
+	}
+	if a.accessToken != "" {
+		h.Set("Authorization", "Bearer "+a.accessToken)
+	}
+}
+
+// cookieHeader turns a sign-in's Set-Cookie into a Cookie header.
+func cookieHeader(cookies []*http.Cookie) string {
+	parts := make([]string, 0, len(cookies))
+	for _, c := range cookies {
+		if c.Value != "" && c.MaxAge >= 0 {
+			parts = append(parts, c.Name+"="+c.Value)
+		}
+	}
+	return strings.Join(parts, "; ")
+}
+
+// contractCredentials is the signed-in caller, or skips the test.
+func contractCredentials(t *testing.T) authState {
+	t.Helper()
+	auth := ensureAuth(t)
+	if auth.accessToken == "" && auth.cookie == "" {
+		t.Skip("no credential: set CONTRACT_COOKIE or CONTRACT_TOKEN")
+	}
+	return auth
 }
 
 var authOnce sync.Once
@@ -89,8 +128,9 @@ var authCtx authState
 
 func ensureAuth(t *testing.T) authState {
 	authOnce.Do(func() {
-		if token := contractToken(); token != "" {
+		if token, cookie := contractToken(), contractCookie(); token != "" || cookie != "" {
 			authCtx.accessToken = token
+			authCtx.cookie = cookie
 			authCtx.refreshToken = contractRefreshToken()
 			authCtx.email = contractEmail()
 			authCtx.password = contractPassword()
@@ -337,7 +377,6 @@ func TestContractHTTPUnauthorized(t *testing.T) {
 func TestContractHTTPValidation(t *testing.T) {
 	baseURL := contractBaseURL()
 	client := &http.Client{Timeout: 10 * time.Second}
-	token := contractToken()
 	t.Run("ChatWithAssistant_validation", func(t *testing.T) {
 		url := baseURL + fillPathParams("/assistant/chat") + "?userid=test&message=test"
 		req, err := http.NewRequest("POST", url, bytes.NewBufferString("{}"))
@@ -396,14 +435,7 @@ func TestContractHTTPValidation(t *testing.T) {
 			t.Fatal(err)
 		}
 		req.Header.Set("Content-Type", "application/json")
-		if token == "" {
-			auth := ensureAuth(t)
-			token = auth.accessToken
-		}
-		if token == "" {
-			t.Skip("CONTRACT_TOKEN not set")
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
+		contractCredentials(t).apply(req.Header)
 		resp, err := client.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -421,14 +453,7 @@ func TestContractHTTPValidation(t *testing.T) {
 			t.Fatal(err)
 		}
 		req.Header.Set("Content-Type", "application/json")
-		if token == "" {
-			auth := ensureAuth(t)
-			token = auth.accessToken
-		}
-		if token == "" {
-			t.Skip("CONTRACT_TOKEN not set")
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
+		contractCredentials(t).apply(req.Header)
 		resp, err := client.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -446,14 +471,7 @@ func TestContractHTTPValidation(t *testing.T) {
 			t.Fatal(err)
 		}
 		req.Header.Set("Content-Type", "application/json")
-		if token == "" {
-			auth := ensureAuth(t)
-			token = auth.accessToken
-		}
-		if token == "" {
-			t.Skip("CONTRACT_TOKEN not set")
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
+		contractCredentials(t).apply(req.Header)
 		resp, err := client.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -471,14 +489,7 @@ func TestContractHTTPValidation(t *testing.T) {
 			t.Fatal(err)
 		}
 		req.Header.Set("Content-Type", "application/json")
-		if token == "" {
-			auth := ensureAuth(t)
-			token = auth.accessToken
-		}
-		if token == "" {
-			t.Skip("CONTRACT_TOKEN not set")
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
+		contractCredentials(t).apply(req.Header)
 		resp, err := client.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -528,7 +539,6 @@ func TestContractHTTPValidation(t *testing.T) {
 func TestContractHTTPPositive(t *testing.T) {
 	baseURL := contractBaseURL()
 	client := &http.Client{Timeout: 10 * time.Second}
-	token := contractToken()
 	t.Run("ChatWithAssistant_positive", func(t *testing.T) {
 		url := baseURL + fillPathParamsRequired(t, "/assistant/chat") + "?userid=test&message=test"
 		payload := "{\"message\":\"test\",\"userid\":\"test\"}"
@@ -573,14 +583,7 @@ func TestContractHTTPPositive(t *testing.T) {
 			t.Fatal(err)
 		}
 		req.Header.Set("Content-Type", "application/json")
-		if token == "" {
-			auth := ensureAuth(t)
-			token = auth.accessToken
-		}
-		if token == "" {
-			t.Skip("CONTRACT_TOKEN not set")
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
+		contractCredentials(t).apply(req.Header)
 		resp, err := client.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -617,14 +620,7 @@ func TestContractHTTPPositive(t *testing.T) {
 			t.Fatal(err)
 		}
 		req.Header.Set("Content-Type", "application/json")
-		if token == "" {
-			auth := ensureAuth(t)
-			token = auth.accessToken
-		}
-		if token == "" {
-			t.Skip("CONTRACT_TOKEN not set")
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
+		contractCredentials(t).apply(req.Header)
 		resp, err := client.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -643,14 +639,7 @@ func TestContractHTTPPositive(t *testing.T) {
 			t.Fatal(err)
 		}
 		req.Header.Set("Content-Type", "application/json")
-		if token == "" {
-			auth := ensureAuth(t)
-			token = auth.accessToken
-		}
-		if token == "" {
-			t.Skip("CONTRACT_TOKEN not set")
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
+		contractCredentials(t).apply(req.Header)
 		resp, err := client.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -669,14 +658,7 @@ func TestContractHTTPPositive(t *testing.T) {
 			t.Fatal(err)
 		}
 		req.Header.Set("Content-Type", "application/json")
-		if token == "" {
-			auth := ensureAuth(t)
-			token = auth.accessToken
-		}
-		if token == "" {
-			t.Skip("CONTRACT_TOKEN not set")
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
+		contractCredentials(t).apply(req.Header)
 		resp, err := client.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -695,14 +677,7 @@ func TestContractHTTPPositive(t *testing.T) {
 			t.Fatal(err)
 		}
 		req.Header.Set("Content-Type", "application/json")
-		if token == "" {
-			auth := ensureAuth(t)
-			token = auth.accessToken
-		}
-		if token == "" {
-			t.Skip("CONTRACT_TOKEN not set")
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
+		contractCredentials(t).apply(req.Header)
 		resp, err := client.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -721,14 +696,7 @@ func TestContractHTTPPositive(t *testing.T) {
 			t.Fatal(err)
 		}
 		req.Header.Set("Content-Type", "application/json")
-		if token == "" {
-			auth := ensureAuth(t)
-			token = auth.accessToken
-		}
-		if token == "" {
-			t.Skip("CONTRACT_TOKEN not set")
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
+		contractCredentials(t).apply(req.Header)
 		resp, err := client.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -747,14 +715,7 @@ func TestContractHTTPPositive(t *testing.T) {
 			t.Fatal(err)
 		}
 		req.Header.Set("Content-Type", "application/json")
-		if token == "" {
-			auth := ensureAuth(t)
-			token = auth.accessToken
-		}
-		if token == "" {
-			t.Skip("CONTRACT_TOKEN not set")
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
+		contractCredentials(t).apply(req.Header)
 		resp, err := client.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -773,14 +734,7 @@ func TestContractHTTPPositive(t *testing.T) {
 			t.Fatal(err)
 		}
 		req.Header.Set("Content-Type", "application/json")
-		if token == "" {
-			auth := ensureAuth(t)
-			token = auth.accessToken
-		}
-		if token == "" {
-			t.Skip("CONTRACT_TOKEN not set")
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
+		contractCredentials(t).apply(req.Header)
 		resp, err := client.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -799,14 +753,7 @@ func TestContractHTTPPositive(t *testing.T) {
 			t.Fatal(err)
 		}
 		req.Header.Set("Content-Type", "application/json")
-		if token == "" {
-			auth := ensureAuth(t)
-			token = auth.accessToken
-		}
-		if token == "" {
-			t.Skip("CONTRACT_TOKEN not set")
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
+		contractCredentials(t).apply(req.Header)
 		resp, err := client.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -825,14 +772,7 @@ func TestContractHTTPPositive(t *testing.T) {
 			t.Fatal(err)
 		}
 		req.Header.Set("Content-Type", "application/json")
-		if token == "" {
-			auth := ensureAuth(t)
-			token = auth.accessToken
-		}
-		if token == "" {
-			t.Skip("CONTRACT_TOKEN not set")
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
+		contractCredentials(t).apply(req.Header)
 		resp, err := client.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -851,14 +791,7 @@ func TestContractHTTPPositive(t *testing.T) {
 			t.Fatal(err)
 		}
 		req.Header.Set("Content-Type", "application/json")
-		if token == "" {
-			auth := ensureAuth(t)
-			token = auth.accessToken
-		}
-		if token == "" {
-			t.Skip("CONTRACT_TOKEN not set")
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
+		contractCredentials(t).apply(req.Header)
 		resp, err := client.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -877,14 +810,7 @@ func TestContractHTTPPositive(t *testing.T) {
 			t.Fatal(err)
 		}
 		req.Header.Set("Content-Type", "application/json")
-		if token == "" {
-			auth := ensureAuth(t)
-			token = auth.accessToken
-		}
-		if token == "" {
-			t.Skip("CONTRACT_TOKEN not set")
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
+		contractCredentials(t).apply(req.Header)
 		resp, err := client.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -903,14 +829,7 @@ func TestContractHTTPPositive(t *testing.T) {
 			t.Fatal(err)
 		}
 		req.Header.Set("Content-Type", "application/json")
-		if token == "" {
-			auth := ensureAuth(t)
-			token = auth.accessToken
-		}
-		if token == "" {
-			t.Skip("CONTRACT_TOKEN not set")
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
+		contractCredentials(t).apply(req.Header)
 		resp, err := client.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -961,5 +880,4 @@ func TestContractHTTPPositive(t *testing.T) {
 
 func TestContractWebSocket(t *testing.T) {
 	baseURL := contractWSURL()
-	token := contractToken()
 }

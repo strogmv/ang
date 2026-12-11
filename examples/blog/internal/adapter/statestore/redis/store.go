@@ -75,6 +75,83 @@ func (s *Store) Set(ctx context.Context, key string, value []byte, ttl time.Dura
 	return s.note(s.client.Set(ctx, key, value, ttl).Err())
 }
 
+// Take reads and deletes key in one step (GETDEL): a one-time value — a
+// WebSocket ticket — redeemed by two replicas at once goes to one of them.
+func (s *Store) Take(ctx context.Context, key string) ([]byte, error) {
+	ctx, cancel, err := s.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+	val, err := s.client.GetDel(ctx, key).Bytes()
+	if errors.Is(err, redis.Nil) {
+		return nil, nil
+	}
+	return val, s.note(err)
+}
+
+// SetAdd adds member to the set at key and gives the set ttl, in one MULTI:
+// sign-ins of one user on several replicas at once each add their own id (the
+// per-user session index), and no member sits in a set without an expiry.
+func (s *Store) SetAdd(ctx context.Context, key, member string, ttl time.Duration) error {
+	ctx, cancel, err := s.begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	_, err = s.client.TxPipelined(ctx, func(p redis.Pipeliner) error {
+		p.SAdd(ctx, key, member)
+		if ttl > 0 {
+			p.Expire(ctx, key, ttl)
+		}
+		return nil
+	})
+	return s.note(err)
+}
+
+// SetRemove removes member from the set at key (SREM); Redis deletes a set
+// left empty.
+func (s *Store) SetRemove(ctx context.Context, key, member string) error {
+	ctx, cancel, err := s.begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	return s.note(s.client.SRem(ctx, key, member).Err())
+}
+
+// SetMembers lists the set at key (SMEMBERS); none when it does not exist.
+func (s *Store) SetMembers(ctx context.Context, key string) ([]string, error) {
+	ctx, cancel, err := s.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+	members, err := s.client.SMembers(ctx, key).Result()
+	return members, s.note(err)
+}
+
+// SetTake returns the members of the set at key and deletes it, in one MULTI:
+// a member added a moment later starts a fresh set instead of being deleted
+// unread (logout-all against a sign-in).
+func (s *Store) SetTake(ctx context.Context, key string) ([]string, error) {
+	ctx, cancel, err := s.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+	var members *redis.StringSliceCmd
+	_, err = s.client.TxPipelined(ctx, func(p redis.Pipeliner) error {
+		members = p.SMembers(ctx, key)
+		p.Del(ctx, key)
+		return nil
+	})
+	if err != nil {
+		return nil, s.note(err)
+	}
+	return members.Val(), nil
+}
+
 func (s *Store) Delete(ctx context.Context, key string) error {
 	ctx, cancel, err := s.begin(ctx)
 	if err != nil {
