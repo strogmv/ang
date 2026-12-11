@@ -2,7 +2,7 @@
 ang_bin
 server_bin
 ang_new
-server
+/server
 
 # Logs
 *.log
@@ -39,7 +39,7 @@ coverage/
 dist/
 !dist/release/
 !dist/release/**
-.ang/cache/
+**/.ang/cache/
 /ang
 /bin/
 /ang-darwin

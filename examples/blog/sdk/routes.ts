@@ -30,7 +30,7 @@ export const createRouteDefinitions = (queryClient: QueryClient) => [
     path: "/auth/profile",
     method: "GET",
     rpc: "GetProfile",
-    loader: async ({ params }: { params: any }) => {
+    loader: async ({ params }: { params: Record<string, string> }) => {
       await queryClient.ensureQueryData(Queries.getProfileQueryOptions());
     },
     meta: {
@@ -78,8 +78,9 @@ export const createRouteDefinitions = (queryClient: QueryClient) => [
     path: "/my/posts",
     method: "GET",
     rpc: "ListMyPosts",
-    loader: async ({ params }: { params: any }) => {
-      await queryClient.ensureQueryData(Queries.listMyPostsQueryOptions());
+    loader: async ({ params }: { params: Record<string, string> }) => {
+      // Required request fields are not in the route; nothing to prefetch.
+      void params;
     },
     meta: {
       title: "ListMyPosts",
@@ -90,8 +91,9 @@ export const createRouteDefinitions = (queryClient: QueryClient) => [
     path: "/posts",
     method: "GET",
     rpc: "ListPosts",
-    loader: async ({ params }: { params: any }) => {
-      await queryClient.ensureQueryData(Queries.listPostsQueryOptions());
+    loader: async ({ params }: { params: Record<string, string> }) => {
+      // Required request fields are not in the route; nothing to prefetch.
+      void params;
     },
     meta: {
       title: "ListPosts",
@@ -156,7 +158,7 @@ export const createRouteDefinitions = (queryClient: QueryClient) => [
     path: "/posts/:postID/comments",
     method: "GET",
     rpc: "ListComments",
-    loader: async ({ params }: { params: any }) => {
+    loader: async ({ params }: { params: Record<string, string> }) => {
       await queryClient.ensureQueryData(Queries.listCommentsQueryOptions({postId: params.postID}));
     },
     meta: {
@@ -177,7 +179,7 @@ export const createRouteDefinitions = (queryClient: QueryClient) => [
     path: "/posts/:slug",
     method: "GET",
     rpc: "GetPost",
-    loader: async ({ params }: { params: any }) => {
+    loader: async ({ params }: { params: Record<string, string> }) => {
       await queryClient.ensureQueryData(Queries.getPostQueryOptions({slug: params.slug}));
     },
     meta: {
@@ -189,7 +191,7 @@ export const createRouteDefinitions = (queryClient: QueryClient) => [
     path: "/tags",
     method: "GET",
     rpc: "ListTags",
-    loader: async ({ params }: { params: any }) => {
+    loader: async ({ params }: { params: Record<string, string> }) => {
       await queryClient.ensureQueryData(Queries.listTagsQueryOptions());
     },
     meta: {

@@ -6,7 +6,7 @@ import { useTransition } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import * as api from '../endpoints';
 import type * as Types from '../types';
-import { queryKeys } from '../query-keys';
+import * as Keys from '../query-keys';
 import { usePostStore } from '../stores';
 
 // ── Posts ───────────────────────────────────────────────────────
@@ -65,7 +65,7 @@ export const useOptimisticUpdatePosts = <T extends object & Partial<Types.GetPos
 
   const updateOptimistically = (id: string, patch: Partial<T>, req: TReq) => {
     startTransition(async () => {
-      const detailKey = queryKeys.endpoint.Blog.GetPost({ slug: id } as Types.GetPostRequest);
+      const detailKey = Keys.getPostQueryKey({ slug: id } as Types.GetPostRequest);
       const listPrefix = ['Blog', 'ListPosts'] as const;
       const snapshotDetail = queryClient.getQueryData<unknown>(detailKey);
       const snapshotLists = queryClient.getQueriesData<unknown>({ queryKey: listPrefix });

@@ -3,6 +3,7 @@ package mock
 
 import (
 	"context"
+	"sync"
 
 	"github.com/example/blog/internal/port"
 )
@@ -10,6 +11,11 @@ import (
 type MockNotificationFailureRecorder struct {
 	RecordFailureFunc  func(ctx context.Context, failure port.NotificationFailure) error
 	RecordFailureCalls []MockNotificationFailureRecorderRecordFailureCall
+
+	// callsMu guards every <Method>Calls slice: a call appends under it and
+	// <Method>CallsSnapshot reads under it. The slices stay exported so a
+	// single-goroutine test can still read them directly.
+	callsMu sync.Mutex
 }
 
 var _ port.NotificationFailureRecorder = (*MockNotificationFailureRecorder)(nil)
@@ -24,10 +30,20 @@ type MockNotificationFailureRecorderRecordFailureCall struct {
 }
 
 func (m *MockNotificationFailureRecorder) RecordFailure(ctx context.Context, failure port.NotificationFailure) error {
+	m.callsMu.Lock()
 	m.RecordFailureCalls = append(m.RecordFailureCalls, MockNotificationFailureRecorderRecordFailureCall{Ctx: ctx, Failure: failure})
+	m.callsMu.Unlock()
 	if m.RecordFailureFunc != nil {
 		return m.RecordFailureFunc(ctx, failure)
 	}
 	var ret0 error
 	return ret0
+}
+
+// RecordFailureCallsSnapshot returns a copy of the recorded RecordFailure calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockNotificationFailureRecorder) RecordFailureCallsSnapshot() []MockNotificationFailureRecorderRecordFailureCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockNotificationFailureRecorderRecordFailureCall(nil), m.RecordFailureCalls...)
 }

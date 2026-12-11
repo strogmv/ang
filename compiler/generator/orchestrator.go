@@ -2,6 +2,7 @@ package generator
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -17,6 +18,9 @@ type Step struct {
 	ArtifactKey string
 	Requires    []compiler.Capability
 	Run         func() error
+	// SkipKey is the name under which target.backend_skip turns this step
+	// off (emitter.BackendOutputs lists them); "" means it always runs.
+	SkipKey string
 	// ParallelSafe allows adjacent independent steps to execute concurrently.
 	// Steps touching shared emitter state or depending on previous artifacts must leave this false.
 	ParallelSafe bool
@@ -29,6 +33,7 @@ type StepEvent struct {
 	Status         string                `json:"status"` // start|ok|skip|error
 	DurationMS     int64                 `json:"duration_ms,omitempty"`
 	MissingCaps    []compiler.Capability `json:"missing_caps,omitempty"`
+	SkippedBy      string                `json:"skipped_by,omitempty"` // the project setting that turned the step off
 	FilesGenerated int                   `json:"files_generated,omitempty"`
 	Warnings       int                   `json:"warnings,omitempty"`
 	Error          string                `json:"error,omitempty"`
@@ -158,6 +163,18 @@ func Execute(
 
 func executeStep(td normalizer.TargetDef, caps compiler.CapabilitySet, step Step, logger func(string, ...interface{})) ([]StepEvent, error) {
 	var events []StepEvent
+	if step.SkipKey != "" && slices.Contains(td.BackendSkip, step.SkipKey) {
+		if logger != nil {
+			logger("Skipping %s for target %s: %q is listed in backend_skip", step.Name, td.Name, step.SkipKey)
+		}
+		return append(events, StepEvent{
+			Stage:     "emitters",
+			Target:    td.Name,
+			Step:      step.Name,
+			Status:    "skip",
+			SkippedBy: "backend_skip",
+		}), nil
+	}
 	if !caps.HasAll(step.Requires...) {
 		missing := caps.Missing(step.Requires...)
 		if len(missing) > 0 && logger != nil {

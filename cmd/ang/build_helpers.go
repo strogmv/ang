@@ -60,7 +60,7 @@ func parseOutputOptions(args []string) (OutputOptions, error) {
 	frontendAdminAppDir := fs.String("frontend-admin-app-dir", "", "Directory to copy generated frontend admin app into (optional)")
 	frontendEnvPath := fs.String("frontend-env-path", "", "Path to write frontend .env.example (defaults to <frontend-app-dir>/.env.example)")
 	skipFrontend := fs.Bool("skip-frontend", false, "Skip frontend SDK/admin generation and copy steps")
-	skipContractTests := fs.Bool("skip-contract-tests", false, "Skip generation of contract and e2e behavioral tests")
+	skipContractTests := fs.Bool("skip-contract-tests", false, "Skip generation of contract and e2e behavioral tests for this run (a partial build; target backend_skip: [\"contract-tests\"] turns them off for good)")
 	testStubs := fs.Bool("test-stubs", false, "generate frontend test stubs")
 	targetSelector := fs.String("target", "", "Build only selected target(s): name, lang, or lang/framework/db stack; comma-separated supported")
 	dryRun := fs.Bool("dry-run", false, "preview generated file changes without writing to output directories")

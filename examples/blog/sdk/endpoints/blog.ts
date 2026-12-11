@@ -30,7 +30,7 @@ const omitKeys = (params: ParamRecord, keys: string[]): ParamRecord => {
   return next;
 };
 export const deleteComment = (
-  params: Types.DeleteCommentRequest = {} as Types.DeleteCommentRequest,
+  params: Types.DeleteCommentRequest,
   requestOptions: ApiRequestOptions = {}
 ) => {
   const paramsRecord = toParamRecord(params);
@@ -44,7 +44,7 @@ export const deleteComment = (
   });
 };
 export const updateComment = (
-  params: Types.UpdateCommentRequest = {} as Types.UpdateCommentRequest,
+  params: Types.UpdateCommentRequest,
   requestOptions: ApiRequestOptions = {}
 ) => {
   const paramsRecord = toParamRecord(params);
@@ -58,7 +58,7 @@ export const updateComment = (
   });
 };
 export const listMyPosts = (
-  params: Types.ListMyPostsRequest = {} as Types.ListMyPostsRequest,
+  params: Types.ListMyPostsRequest,
   requestOptions: ApiRequestOptions = {}
 ) => {
   const queryParams = omitKeys(toParamRecord(params), []);
@@ -71,7 +71,7 @@ export const listMyPosts = (
   });
 };
 export const listPosts = (
-  params: Types.ListPostsRequest = {} as Types.ListPostsRequest,
+  params: Types.ListPostsRequest,
   requestOptions: ApiRequestOptions = {}
 ) => {
   const queryParams = omitKeys(toParamRecord(params), []);
@@ -84,7 +84,7 @@ export const listPosts = (
   });
 };
 export const createPost = (
-  params: Types.CreatePostRequest = {} as Types.CreatePostRequest,
+  params: Types.CreatePostRequest,
   requestOptions: ApiRequestOptions = {}
 ) => {
   return apiClient.post<Types.CreatePostResponse>(`/posts`, params, { signal: requestOptions.signal }).then((r) => {
@@ -96,7 +96,7 @@ export const createPost = (
   });
 };
 export const deletePost = (
-  params: Types.DeletePostRequest = {} as Types.DeletePostRequest,
+  params: Types.DeletePostRequest,
   requestOptions: ApiRequestOptions = {}
 ) => {
   const paramsRecord = toParamRecord(params);
@@ -110,7 +110,7 @@ export const deletePost = (
   });
 };
 export const updatePost = (
-  params: Types.UpdatePostRequest = {} as Types.UpdatePostRequest,
+  params: Types.UpdatePostRequest,
   requestOptions: ApiRequestOptions = {}
 ) => {
   const paramsRecord = toParamRecord(params);
@@ -124,7 +124,7 @@ export const updatePost = (
   });
 };
 export const archivePost = (
-  params: Types.ArchivePostRequest = {} as Types.ArchivePostRequest,
+  params: Types.ArchivePostRequest,
   requestOptions: ApiRequestOptions = {}
 ) => {
   const paramsRecord = toParamRecord(params);
@@ -138,7 +138,7 @@ export const archivePost = (
   });
 };
 export const publishPost = (
-  params: Types.PublishPostRequest = {} as Types.PublishPostRequest,
+  params: Types.PublishPostRequest,
   requestOptions: ApiRequestOptions = {}
 ) => {
   const paramsRecord = toParamRecord(params);
@@ -152,7 +152,7 @@ export const publishPost = (
   });
 };
 export const submitPost = (
-  params: Types.SubmitPostRequest = {} as Types.SubmitPostRequest,
+  params: Types.SubmitPostRequest,
   requestOptions: ApiRequestOptions = {}
 ) => {
   const paramsRecord = toParamRecord(params);
@@ -166,7 +166,7 @@ export const submitPost = (
   });
 };
 export const listComments = (
-  params: Types.ListCommentsRequest = {} as Types.ListCommentsRequest,
+  params: Types.ListCommentsRequest,
   requestOptions: ApiRequestOptions = {}
 ) => {
   const paramsRecord = toParamRecord(params);
@@ -181,7 +181,7 @@ export const listComments = (
   });
 };
 export const createComment = (
-  params: Types.CreateCommentRequest = {} as Types.CreateCommentRequest,
+  params: Types.CreateCommentRequest,
   requestOptions: ApiRequestOptions = {}
 ) => {
   const paramsRecord = toParamRecord(params);
@@ -195,7 +195,7 @@ export const createComment = (
   });
 };
 export const getPost = (
-  params: Types.GetPostRequest = {} as Types.GetPostRequest,
+  params: Types.GetPostRequest,
   requestOptions: ApiRequestOptions = {}
 ) => {
   const paramsRecord = toParamRecord(params);
@@ -210,7 +210,7 @@ export const getPost = (
   });
 };
 export const listTags = (
-  params: Types.ListTagsRequest = {} as Types.ListTagsRequest,
+  params: Types.ListTagsRequest = {},
   requestOptions: ApiRequestOptions = {}
 ) => {
   const queryParams = omitKeys(toParamRecord(params), []);
@@ -223,7 +223,7 @@ export const listTags = (
   });
 };
 export const createTag = (
-  params: Types.CreateTagRequest = {} as Types.CreateTagRequest,
+  params: Types.CreateTagRequest,
   requestOptions: ApiRequestOptions = {}
 ) => {
   return apiClient.post<Types.CreateTagResponse>(`/tags`, params, { signal: requestOptions.signal }).then((r) => {
@@ -235,7 +235,7 @@ export const createTag = (
   });
 };
 export const deleteTag = (
-  params: Types.DeleteTagRequest = {} as Types.DeleteTagRequest,
+  params: Types.DeleteTagRequest,
   requestOptions: ApiRequestOptions = {}
 ) => {
   const paramsRecord = toParamRecord(params);
@@ -249,7 +249,7 @@ export const deleteTag = (
   });
 };
 export const updateTag = (
-  params: Types.UpdateTagRequest = {} as Types.UpdateTagRequest,
+  params: Types.UpdateTagRequest,
   requestOptions: ApiRequestOptions = {}
 ) => {
   const paramsRecord = toParamRecord(params);

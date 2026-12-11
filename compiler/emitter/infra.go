@@ -570,7 +570,8 @@ sql:
 	return os.MkdirAll(e.outDir("db", "queries"), 0755)
 }
 
-// EmitInfraConfigs generates the Atlas config and migration helper scripts.
+// EmitInfraConfigs generates the Atlas config and scripts/atlas-diff.sh;
+// scripts/atlas-apply.sh is EmitAtlasApplyScript, a step of its own.
 func (e *Emitter) EmitInfraConfigs() error {
 	// Atlas
 	// The dev database plans migrations; its version is target.postgres_version.
@@ -615,7 +616,19 @@ if [[ -z "${ANG_BIN}" ]]; then
 fi
 exec "${ANG_BIN}" migrate diff "${NAME}"
 `
+	if err := writeExecutable(e.outDir("scripts", "atlas-diff.sh"), []byte(diffScript)); err != nil {
+		return err
+	}
+	return nil
+}
 
+// EmitAtlasApplyScript writes scripts/atlas-apply.sh, which applies
+// db/migrations with atlas. It is the "Atlas Apply Script" step, which
+// target.backend_skip can turn off ("atlas-apply-script").
+func (e *Emitter) EmitAtlasApplyScript() error {
+	if err := os.MkdirAll(e.outDir("scripts"), 0755); err != nil {
+		return err
+	}
 	applyScript := `#!/usr/bin/env bash
 set -euo pipefail
 
@@ -627,15 +640,7 @@ fi
 
 atlas migrate apply --dir file://db/migrations --url "${DB_URL}"
 `
-
-	if err := writeExecutable(e.outDir("scripts", "atlas-diff.sh"), []byte(diffScript)); err != nil {
-		return err
-	}
-	if err := writeExecutable(e.outDir("scripts", "atlas-apply.sh"), []byte(applyScript)); err != nil {
-		return err
-	}
-
-	return nil
+	return writeExecutable(e.outDir("scripts", "atlas-apply.sh"), []byte(applyScript))
 }
 
 // EmitHealth generates health and readiness probes.

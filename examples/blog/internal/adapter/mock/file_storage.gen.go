@@ -4,24 +4,32 @@ package mock
 import (
 	"context"
 	"io"
+	"sync"
 	"time"
 
 	"github.com/example/blog/internal/port"
 )
 
 type MockFileStorage struct {
-	UploadFunc      func(ctx context.Context, key string, reader io.Reader, contentType string) (string, error)
-	UploadCalls     []MockFileStorageUploadCall
-	DownloadFunc    func(ctx context.Context, key string) (io.ReadCloser, error)
-	DownloadCalls   []MockFileStorageDownloadCall
-	DeleteFunc      func(ctx context.Context, key string) error
-	DeleteCalls     []MockFileStorageDeleteCall
-	GetURLFunc      func(ctx context.Context, key string) (string, error)
-	GetURLCalls     []MockFileStorageGetURLCall
-	ListFunc        func(ctx context.Context, prefix string) ([]string, error)
-	ListCalls       []MockFileStorageListCall
-	PresignGetFunc  func(ctx context.Context, key string, expiresIn time.Duration) (string, error)
-	PresignGetCalls []MockFileStoragePresignGetCall
+	UploadFunc                     func(ctx context.Context, key string, reader io.Reader, contentType string) (string, error)
+	UploadCalls                    []MockFileStorageUploadCall
+	DownloadFunc                   func(ctx context.Context, key string) (io.ReadCloser, error)
+	DownloadCalls                  []MockFileStorageDownloadCall
+	DeleteFunc                     func(ctx context.Context, key string) error
+	DeleteCalls                    []MockFileStorageDeleteCall
+	GetURLFunc                     func(ctx context.Context, key string) (string, error)
+	GetURLCalls                    []MockFileStorageGetURLCall
+	ListFunc                       func(ctx context.Context, prefix string) ([]string, error)
+	ListCalls                      []MockFileStorageListCall
+	PresignGetFunc                 func(ctx context.Context, key string, expiresIn time.Duration) (string, error)
+	PresignGetCalls                []MockFileStoragePresignGetCall
+	PresignGetWithDispositionFunc  func(ctx context.Context, key string, expiresIn time.Duration, disposition string) (string, error)
+	PresignGetWithDispositionCalls []MockFileStoragePresignGetWithDispositionCall
+
+	// callsMu guards every <Method>Calls slice: a call appends under it and
+	// <Method>CallsSnapshot reads under it. The slices stay exported so a
+	// single-goroutine test can still read them directly.
+	callsMu sync.Mutex
 }
 
 var _ port.FileStorage = (*MockFileStorage)(nil)
@@ -38,7 +46,9 @@ type MockFileStorageUploadCall struct {
 }
 
 func (m *MockFileStorage) Upload(ctx context.Context, key string, reader io.Reader, contentType string) (string, error) {
+	m.callsMu.Lock()
 	m.UploadCalls = append(m.UploadCalls, MockFileStorageUploadCall{Ctx: ctx, Key: key, Reader: reader, ContentType: contentType})
+	m.callsMu.Unlock()
 	if m.UploadFunc != nil {
 		return m.UploadFunc(ctx, key, reader, contentType)
 	}
@@ -47,13 +57,23 @@ func (m *MockFileStorage) Upload(ctx context.Context, key string, reader io.Read
 	return ret0, ret1
 }
 
+// UploadCallsSnapshot returns a copy of the recorded Upload calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockFileStorage) UploadCallsSnapshot() []MockFileStorageUploadCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockFileStorageUploadCall(nil), m.UploadCalls...)
+}
+
 type MockFileStorageDownloadCall struct {
 	Ctx context.Context
 	Key string
 }
 
 func (m *MockFileStorage) Download(ctx context.Context, key string) (io.ReadCloser, error) {
+	m.callsMu.Lock()
 	m.DownloadCalls = append(m.DownloadCalls, MockFileStorageDownloadCall{Ctx: ctx, Key: key})
+	m.callsMu.Unlock()
 	if m.DownloadFunc != nil {
 		return m.DownloadFunc(ctx, key)
 	}
@@ -62,18 +82,36 @@ func (m *MockFileStorage) Download(ctx context.Context, key string) (io.ReadClos
 	return ret0, ret1
 }
 
+// DownloadCallsSnapshot returns a copy of the recorded Download calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockFileStorage) DownloadCallsSnapshot() []MockFileStorageDownloadCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockFileStorageDownloadCall(nil), m.DownloadCalls...)
+}
+
 type MockFileStorageDeleteCall struct {
 	Ctx context.Context
 	Key string
 }
 
 func (m *MockFileStorage) Delete(ctx context.Context, key string) error {
+	m.callsMu.Lock()
 	m.DeleteCalls = append(m.DeleteCalls, MockFileStorageDeleteCall{Ctx: ctx, Key: key})
+	m.callsMu.Unlock()
 	if m.DeleteFunc != nil {
 		return m.DeleteFunc(ctx, key)
 	}
 	var ret0 error
 	return ret0
+}
+
+// DeleteCallsSnapshot returns a copy of the recorded Delete calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockFileStorage) DeleteCallsSnapshot() []MockFileStorageDeleteCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockFileStorageDeleteCall(nil), m.DeleteCalls...)
 }
 
 type MockFileStorageGetURLCall struct {
@@ -82,7 +120,9 @@ type MockFileStorageGetURLCall struct {
 }
 
 func (m *MockFileStorage) GetURL(ctx context.Context, key string) (string, error) {
+	m.callsMu.Lock()
 	m.GetURLCalls = append(m.GetURLCalls, MockFileStorageGetURLCall{Ctx: ctx, Key: key})
+	m.callsMu.Unlock()
 	if m.GetURLFunc != nil {
 		return m.GetURLFunc(ctx, key)
 	}
@@ -91,19 +131,37 @@ func (m *MockFileStorage) GetURL(ctx context.Context, key string) (string, error
 	return ret0, ret1
 }
 
+// GetURLCallsSnapshot returns a copy of the recorded GetURL calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockFileStorage) GetURLCallsSnapshot() []MockFileStorageGetURLCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockFileStorageGetURLCall(nil), m.GetURLCalls...)
+}
+
 type MockFileStorageListCall struct {
 	Ctx    context.Context
 	Prefix string
 }
 
 func (m *MockFileStorage) List(ctx context.Context, prefix string) ([]string, error) {
+	m.callsMu.Lock()
 	m.ListCalls = append(m.ListCalls, MockFileStorageListCall{Ctx: ctx, Prefix: prefix})
+	m.callsMu.Unlock()
 	if m.ListFunc != nil {
 		return m.ListFunc(ctx, prefix)
 	}
 	var ret0 []string
 	var ret1 error
 	return ret0, ret1
+}
+
+// ListCallsSnapshot returns a copy of the recorded List calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockFileStorage) ListCallsSnapshot() []MockFileStorageListCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockFileStorageListCall(nil), m.ListCalls...)
 }
 
 type MockFileStoragePresignGetCall struct {
@@ -113,11 +171,48 @@ type MockFileStoragePresignGetCall struct {
 }
 
 func (m *MockFileStorage) PresignGet(ctx context.Context, key string, expiresIn time.Duration) (string, error) {
+	m.callsMu.Lock()
 	m.PresignGetCalls = append(m.PresignGetCalls, MockFileStoragePresignGetCall{Ctx: ctx, Key: key, ExpiresIn: expiresIn})
+	m.callsMu.Unlock()
 	if m.PresignGetFunc != nil {
 		return m.PresignGetFunc(ctx, key, expiresIn)
 	}
 	var ret0 string
 	var ret1 error
 	return ret0, ret1
+}
+
+// PresignGetCallsSnapshot returns a copy of the recorded PresignGet calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockFileStorage) PresignGetCallsSnapshot() []MockFileStoragePresignGetCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockFileStoragePresignGetCall(nil), m.PresignGetCalls...)
+}
+
+type MockFileStoragePresignGetWithDispositionCall struct {
+	Ctx         context.Context
+	Key         string
+	ExpiresIn   time.Duration
+	Disposition string
+}
+
+func (m *MockFileStorage) PresignGetWithDisposition(ctx context.Context, key string, expiresIn time.Duration, disposition string) (string, error) {
+	m.callsMu.Lock()
+	m.PresignGetWithDispositionCalls = append(m.PresignGetWithDispositionCalls, MockFileStoragePresignGetWithDispositionCall{Ctx: ctx, Key: key, ExpiresIn: expiresIn, Disposition: disposition})
+	m.callsMu.Unlock()
+	if m.PresignGetWithDispositionFunc != nil {
+		return m.PresignGetWithDispositionFunc(ctx, key, expiresIn, disposition)
+	}
+	var ret0 string
+	var ret1 error
+	return ret0, ret1
+}
+
+// PresignGetWithDispositionCallsSnapshot returns a copy of the recorded PresignGetWithDisposition calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockFileStorage) PresignGetWithDispositionCallsSnapshot() []MockFileStoragePresignGetWithDispositionCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockFileStoragePresignGetWithDispositionCall(nil), m.PresignGetWithDispositionCalls...)
 }

@@ -30,7 +30,7 @@ const omitKeys = (params: ParamRecord, keys: string[]): ParamRecord => {
   return next;
 };
 export const login = (
-  params: Types.LoginRequest = {} as Types.LoginRequest,
+  params: Types.LoginRequest,
   requestOptions: ApiRequestOptions = {}
 ) => {
   return apiClient.post<Types.LoginResponse>(`/auth/login`, params, { signal: requestOptions.signal }).then((r) => {
@@ -42,7 +42,7 @@ export const login = (
   });
 };
 export const getProfile = (
-  params: Types.GetProfileRequest = {} as Types.GetProfileRequest,
+  params: Types.GetProfileRequest = {},
   requestOptions: ApiRequestOptions = {}
 ) => {
   const queryParams = omitKeys(toParamRecord(params), []);
@@ -55,7 +55,7 @@ export const getProfile = (
   });
 };
 export const updateProfile = (
-  params: Types.UpdateProfileRequest = {} as Types.UpdateProfileRequest,
+  params: Types.UpdateProfileRequest = {},
   requestOptions: ApiRequestOptions = {}
 ) => {
   return apiClient.put<Types.UpdateProfileResponse>(`/auth/profile`, params, { signal: requestOptions.signal }).then((r) => {
@@ -67,7 +67,7 @@ export const updateProfile = (
   });
 };
 export const register = (
-  params: Types.RegisterRequest = {} as Types.RegisterRequest,
+  params: Types.RegisterRequest,
   requestOptions: ApiRequestOptions = {}
 ) => {
   return apiClient.post<Types.RegisterResponse>(`/auth/register`, params, { signal: requestOptions.signal }).then((r) => {

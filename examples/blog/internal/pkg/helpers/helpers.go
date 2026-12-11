@@ -1,12 +1,15 @@
 package helpers
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/go-playground/validator/v10"
 )
@@ -104,6 +107,73 @@ func Unmarshal(data []byte, v interface{}) error {
 	return json.Unmarshal(data, v)
 }
 
+// AssignKeeping is Assign onto a loaded struct (dst points at it through any
+// number of pointers) that leaves the named fields as they were: the fields
+// a request body must not write onto a row — secrets, which the body never
+// carries, and @managed() service fields (roles, statuses).
+func AssignKeeping(dst interface{}, src interface{}, keep ...string) error {
+	before, loaded := structBehind(reflect.ValueOf(dst))
+	saved := make([]reflect.Value, len(keep))
+	if loaded {
+		for i, name := range keep {
+			if f := before.FieldByName(name); f.IsValid() {
+				saved[i] = copyValue(f)
+			}
+		}
+	}
+	if err := Assign(dst, src); err != nil {
+		return err
+	}
+	after, ok := structBehind(reflect.ValueOf(dst))
+	if !loaded || !ok {
+		return nil
+	}
+	for i, name := range keep {
+		if f := after.FieldByName(name); saved[i].IsValid() && f.IsValid() && f.CanSet() {
+			f.Set(saved[i])
+		}
+	}
+	return nil
+}
+
+// structBehind follows pointers to a struct; ok is false at a nil pointer or
+// a value that is no struct.
+func structBehind(v reflect.Value) (reflect.Value, bool) {
+	for v.Kind() == reflect.Ptr || v.Kind() == reflect.Interface {
+		if v.IsNil() {
+			return reflect.Value{}, false
+		}
+		v = v.Elem()
+	}
+	return v, v.Kind() == reflect.Struct
+}
+
+// copyValue copies a field so that decoding into the original (which reuses
+// a slice's backing array) cannot change the copy.
+func copyValue(f reflect.Value) reflect.Value {
+	out := reflect.New(f.Type()).Elem()
+	switch f.Kind() {
+	case reflect.Slice:
+		if !f.IsNil() {
+			cp := reflect.MakeSlice(f.Type(), f.Len(), f.Len())
+			reflect.Copy(cp, f)
+			out.Set(cp)
+		}
+	case reflect.Map:
+		if !f.IsNil() {
+			cp := reflect.MakeMapWithSize(f.Type(), f.Len())
+			iter := f.MapRange()
+			for iter.Next() {
+				cp.SetMapIndex(iter.Key(), iter.Value())
+			}
+			out.Set(cp)
+		}
+	default:
+		out.Set(f)
+	}
+	return out
+}
+
 // Assign copies src into dst pointer.
 // If types are directly assignable/convertible, it uses reflection.
 // Otherwise falls back to JSON roundtrip for structurally compatible payloads.
@@ -134,7 +204,43 @@ func Assign(dst interface{}, src interface{}) error {
 	if err != nil {
 		return err
 	}
+	// An unset time.Time marshals as "0001-01-01T00:00:00Z", and a response
+	// field typed string carried that out as if it were a date: every client
+	// had to learn to read year one as "none". The key is dropped instead, so
+	// the destination keeps its own zero — "" for a string, the zero time for
+	// a time — which is what "not set" already means on either side.
+	if bytes.Contains(b, []byte(zeroTimeJSON)) {
+		var generic any
+		if json.Unmarshal(b, &generic) == nil {
+			if cleaned, marshalErr := json.Marshal(dropZeroTimes(generic)); marshalErr == nil {
+				b = cleaned
+			}
+		}
+	}
 	return json.Unmarshal(b, dst)
+}
+
+const zeroTimeJSON = `"0001-01-01T00:00:00Z"`
+
+func dropZeroTimes(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		for k, item := range x {
+			if s, ok := item.(string); ok && s == "0001-01-01T00:00:00Z" {
+				delete(x, k)
+				continue
+			}
+			x[k] = dropZeroTimes(item)
+		}
+		return x
+	case []any:
+		for i, item := range x {
+			x[i] = dropZeroTimes(item)
+		}
+		return x
+	default:
+		return v
+	}
 }
 
 // JSONPathGet resolves a minimal dot/index JSONPath like $.user.email or $.items[0].id.
@@ -283,3 +389,151 @@ func IsOneOf(v string, allowed []string) bool {
 
 // _ is a compile guard to ensure strings is used.
 var _ = strings.ToLower
+
+// KeyedMutexes hands out one mutex per key — a tender, an image source — and
+// forgets the key as soon as nobody holds or waits for it. The registries it
+// replaces kept every key they ever saw, so a process that locked per tender
+// grew by one mutex per tender for as long as it ran. The zero value is ready
+// to use.
+type KeyedMutexes struct {
+	mu      sync.Mutex
+	entries map[string]*keyedMutexEntry
+}
+
+type keyedMutexEntry struct {
+	mu   sync.Mutex
+	refs int // holders and waiters; guarded by KeyedMutexes.mu
+}
+
+// KeyedMutex is one caller's handle on a key's mutex. Lock (or a successful
+// TryLock) must be paired with Unlock, as with sync.Mutex.
+type KeyedMutex struct {
+	set   *KeyedMutexes
+	key   string
+	entry *keyedMutexEntry
+}
+
+// For returns a handle on key's mutex. Nothing is registered until the handle
+// locks.
+func (k *KeyedMutexes) For(key string) *KeyedMutex {
+	return &KeyedMutex{set: k, key: key}
+}
+
+// Len is the number of keys currently held or waited for.
+func (k *KeyedMutexes) Len() int {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return len(k.entries)
+}
+
+func (k *KeyedMutexes) acquire(key string) *keyedMutexEntry {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.entries == nil {
+		k.entries = map[string]*keyedMutexEntry{}
+	}
+	entry := k.entries[key]
+	if entry == nil {
+		entry = &keyedMutexEntry{}
+		k.entries[key] = entry
+	}
+	entry.refs++
+	return entry
+}
+
+func (k *KeyedMutexes) release(key string, entry *keyedMutexEntry) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	entry.refs--
+	if entry.refs <= 0 && k.entries[key] == entry {
+		delete(k.entries, key)
+	}
+}
+
+// Lock waits for the key's mutex.
+func (m *KeyedMutex) Lock() {
+	entry := m.set.acquire(m.key)
+	entry.mu.Lock()
+	m.entry = entry
+}
+
+// TryLock takes the key's mutex if it is free.
+func (m *KeyedMutex) TryLock() bool {
+	entry := m.set.acquire(m.key)
+	if !entry.mu.TryLock() {
+		m.set.release(m.key, entry)
+		return false
+	}
+	m.entry = entry
+	return true
+}
+
+// Unlock releases the key's mutex and, when it was the last one interested,
+// the key itself.
+func (m *KeyedMutex) Unlock() {
+	entry := m.entry
+	if entry == nil {
+		panic("helpers: unlock of an unlocked KeyedMutex")
+	}
+	m.entry = nil
+	entry.mu.Unlock()
+	m.set.release(m.key, entry)
+}
+
+// ── Model calls (openai.Chat) ────────────────────────────────────────────────
+
+// LLMRound is one request of an openai.Chat step, as its budget hook sees it
+// before the request is sent.
+type LLMRound struct {
+	// Provider is "openai".
+	Provider string
+	// Model is the model the request names.
+	Model string
+	// Round counts the requests of one step from 0 (a tool loop makes several).
+	Round int
+	// MaxOutputTokens is the most the provider may answer with, reasoning
+	// included (max_completion_tokens / max_tokens).
+	MaxOutputTokens int
+	// RequestBytes is the size of the JSON body. A token is at least one byte
+	// of it, so this bounds the input tokens from above.
+	RequestBytes int
+}
+
+// LLMUsage is what the provider reported for one request; zero when the
+// request failed before an answer.
+type LLMUsage struct {
+	// InputTokens are the prompt tokens, CachedInputTokens included.
+	InputTokens       int
+	CachedInputTokens int
+	// OutputTokens are the completion tokens, ReasoningTokens included.
+	OutputTokens    int
+	ReasoningTokens int
+	TotalTokens     int
+}
+
+// LLMRoundUsage pairs a request with its usage (openai.Chat output_rounds).
+type LLMRoundUsage struct {
+	Round LLMRound
+	Usage LLMUsage
+}
+
+// LLMBudget is the budget hook of an openai.Chat step (budget:). Reserve runs
+// before every request; an error stops the step with that error and the
+// request is not sent. Settle runs after every request that was reserved,
+// with the usage and the request's error (nil on success), so a reservation
+// is always closed; an error from Settle fails a step whose request succeeded.
+type LLMBudget interface {
+	Reserve(ctx context.Context, round LLMRound) error
+	Settle(ctx context.Context, round LLMRound, usage LLMUsage, callErr error) error
+}
+
+// OpenAIURL is the OpenAI API address of path ("/chat/completions"):
+// OPENAI_BASE_URL (for example a test double, "http://127.0.0.1:8164/v1"),
+// else https://api.openai.com/v1.
+func OpenAIURL(path string) string {
+	base := strings.TrimRight(strings.TrimSpace(os.Getenv("OPENAI_BASE_URL")), "/")
+	if base == "" {
+		base = "https://api.openai.com/v1"
+	}
+	return base + path
+}

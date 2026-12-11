@@ -24,6 +24,17 @@ Code families:
   has a repository (unknown name or a DTO). A repository of a real entity
   needs no `sources` entry: the service implementation gets every repository
   its operations' Go reaches.
+- `MISSING_SERVICE_DEP`: an operation reaches another service — `service.Call`,
+  `flow.Call`, or `s.<X>Service` in its Go (a `logic.Call` func, any flow
+  argument, the impl code) — but its service does not declare `uses: ["x"]`
+  on any operation, so the service implementation has no `XService` field.
+  Also for `s.<X>Service` of no service (with the nearest name) and of the
+  service itself (call `s.<Operation>(…)` directly).
+- `OPERATION_IO_EMPTY` (warning): an operation's `input` or `output` is written
+  as a struct with fields or as a reference, yet has no fields, so the request
+  or response is an empty struct. Other packages are stubs while cue/api is
+  evaluated (only `domain.#X` is read from cue/domain); hidden `_x` fields are
+  not fields. Write the fields inline, or `{}` if it is empty on purpose.
 - `REPO_FINDER_INVALID`: a finder's hand-written `sql:` and its generated
   method disagree — a `$n` without an argument or an argument the SQL never
   uses, a select list with other columns than the method scans (count,

@@ -194,6 +194,11 @@ func (r *buildRun) targetEmitter(td normalizer.TargetDef, emitBackendDir, emitFr
 	}
 	em.FrontendAdminDir = r.output.FrontendAdminDir
 	em.FrontendSDKSkip = td.FrontendSDKSkip
+	em.BackendSkip = td.BackendSkip
+	if err := emitter.ValidateBackendSkip(td.BackendSkip); err != nil {
+		r.fail(compiler.StageEmitters, compiler.ErrCodeEmitterCapabilityResolve, fmt.Sprintf("target=%s", td.Name), err)
+		return nil, emitter.MainContext{}, false
+	}
 	if !emitter.ValidSQLIndexNames(td.SQLIndexNames) {
 		r.fail(compiler.StageEmitters, compiler.ErrCodeEmitterCapabilityResolve, fmt.Sprintf("target=%s", td.Name),
 			fmt.Errorf("sql_index_names must be %q or %q, got %q", emitter.SQLIndexNamesTruncate, emitter.SQLIndexNamesHashed, td.SQLIndexNames))

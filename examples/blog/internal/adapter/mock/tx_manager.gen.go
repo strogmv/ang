@@ -3,6 +3,7 @@ package mock
 
 import (
 	"context"
+	"sync"
 
 	"github.com/example/blog/internal/port"
 )
@@ -10,6 +11,11 @@ import (
 type MockTxManager struct {
 	WithTxFunc  func(ctx context.Context, fn func(ctx context.Context) error) error
 	WithTxCalls []MockTxManagerWithTxCall
+
+	// callsMu guards every <Method>Calls slice: a call appends under it and
+	// <Method>CallsSnapshot reads under it. The slices stay exported so a
+	// single-goroutine test can still read them directly.
+	callsMu sync.Mutex
 }
 
 var _ port.TxManager = (*MockTxManager)(nil)
@@ -24,10 +30,20 @@ type MockTxManagerWithTxCall struct {
 }
 
 func (m *MockTxManager) WithTx(ctx context.Context, fn func(ctx context.Context) error) error {
+	m.callsMu.Lock()
 	m.WithTxCalls = append(m.WithTxCalls, MockTxManagerWithTxCall{Ctx: ctx, Fn: fn})
+	m.callsMu.Unlock()
 	if m.WithTxFunc != nil {
 		return m.WithTxFunc(ctx, fn)
 	}
 	var ret0 error
 	return ret0
+}
+
+// WithTxCallsSnapshot returns a copy of the recorded WithTx calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockTxManager) WithTxCallsSnapshot() []MockTxManagerWithTxCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockTxManagerWithTxCall(nil), m.WithTxCalls...)
 }

@@ -1,12 +1,16 @@
 package port
+
 //go:generate go run go.uber.org/mock/mockgen@latest -source=$GOFILE -destination=mocks/mock_$GOFILE -package=mocks
 import (
 	"context"
+
 	"github.com/example/blog/internal/domain"
 )
+
 // CommentRepository defines storage operations for Comment
 type CommentRepository interface {
 	Save(ctx context.Context, entity *domain.Comment) error
+	SaveBatch(ctx context.Context, entities []*domain.Comment) error
 	FindByID(ctx context.Context, id string) (*domain.Comment, error)
 	Delete(ctx context.Context, id string) error
 	Insert(ctx context.Context, entity *domain.Comment) error

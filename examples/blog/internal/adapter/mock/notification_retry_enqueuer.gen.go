@@ -3,6 +3,7 @@ package mock
 
 import (
 	"context"
+	"sync"
 
 	"github.com/example/blog/internal/port"
 )
@@ -10,6 +11,11 @@ import (
 type MockNotificationRetryEnqueuer struct {
 	EnqueueRetryFunc  func(ctx context.Context, msg port.NotificationMessage, failure port.NotificationFailure) error
 	EnqueueRetryCalls []MockNotificationRetryEnqueuerEnqueueRetryCall
+
+	// callsMu guards every <Method>Calls slice: a call appends under it and
+	// <Method>CallsSnapshot reads under it. The slices stay exported so a
+	// single-goroutine test can still read them directly.
+	callsMu sync.Mutex
 }
 
 var _ port.NotificationRetryEnqueuer = (*MockNotificationRetryEnqueuer)(nil)
@@ -25,10 +31,20 @@ type MockNotificationRetryEnqueuerEnqueueRetryCall struct {
 }
 
 func (m *MockNotificationRetryEnqueuer) EnqueueRetry(ctx context.Context, msg port.NotificationMessage, failure port.NotificationFailure) error {
+	m.callsMu.Lock()
 	m.EnqueueRetryCalls = append(m.EnqueueRetryCalls, MockNotificationRetryEnqueuerEnqueueRetryCall{Ctx: ctx, Msg: msg, Failure: failure})
+	m.callsMu.Unlock()
 	if m.EnqueueRetryFunc != nil {
 		return m.EnqueueRetryFunc(ctx, msg, failure)
 	}
 	var ret0 error
 	return ret0
+}
+
+// EnqueueRetryCallsSnapshot returns a copy of the recorded EnqueueRetry calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockNotificationRetryEnqueuer) EnqueueRetryCallsSnapshot() []MockNotificationRetryEnqueuerEnqueueRetryCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockNotificationRetryEnqueuerEnqueueRetryCall(nil), m.EnqueueRetryCalls...)
 }

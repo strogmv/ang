@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/strogmv/ang/angir/normalizer"
 	"github.com/strogmv/ang/compiler/flowir"
 )
 
@@ -19,14 +18,8 @@ func renderFlowTryText(st *flowRenderState, step flowir.TypedStep, action flowir
 	}
 	retries, backoffMs := action.Retries, action.BackoffMS
 
-	// Variables the block declares are declared before it, so the steps after
-	// the try can read them.
-	newVars := collectTypedFlowBranchNewVars(st, indent, doSteps, catchSteps)
 	var b strings.Builder
-	for _, varName := range sortedFlowCapturedVarNames(newVars) {
-		b.WriteString(fmt.Sprintf("%svar %s %s\n", pad, varName, newVars[varName].typ))
-	}
-	declareFlowCapturedVars(st, newVars)
+	writeFlowCapturedVarDecls(&b, st, pad, indent, doSteps, catchSteps)
 	b.WriteString(fmt.Sprintf("%s{\n", pad))
 
 	tryRunV, tryErrV, tryMaxV, tryBackoffV := "_tryRun"+sfx, "_tryErr"+sfx, "_tryMax"+sfx, "_tryBackoff"+sfx
@@ -61,23 +54,24 @@ func renderFlowTryText(st *flowRenderState, step flowir.TypedStep, action flowir
 	return b.String()
 }
 
-func renderFlowRetryText(st *flowRenderState, action flowir.FlowRetry, indent int, sfx string) string {
+func renderFlowRetryText(st *flowRenderState, step flowir.TypedStep, action flowir.FlowRetry, indent int, sfx string) string {
 	pad := strings.Repeat("\t", indent)
-	var doSteps, catchSteps []normalizer.FlowStep
-	if flowNestedStepCount(st, "_do", doSteps) == 0 {
+	doSteps, catchSteps := step.Children["_do"], step.Children["_catch"]
+	if len(doSteps) == 0 {
 		return ""
 	}
 	attempts, backoffMs := action.Attempts, action.BackoffMS
 
 	runV, errV, attemptsV, backoffV := "_retryRun"+sfx, "_retryErr"+sfx, "_retryAttempts"+sfx, "_retryBackoff"+sfx
 	var b strings.Builder
+	writeFlowCapturedVarDecls(&b, st, pad, indent, doSteps, catchSteps)
 	b.WriteString(fmt.Sprintf("%s{\n", pad))
 	b.WriteString(fmt.Sprintf("%s\t%s := %d\n", pad, attemptsV, attempts))
 	b.WriteString(fmt.Sprintf("%s\t%s := %d\n", pad, backoffV, backoffMs))
 	b.WriteString(fmt.Sprintf("%s\t%s := func() error {\n", pad, runV))
 	retryState := cloneFlowState(st)
 	retryState.returnErrOnly = true
-	b.WriteString(renderFlowNestedSteps(retryState, "_do", doSteps, indent+2))
+	b.WriteString(renderTypedFlowSteps(retryState, doSteps, indent+2))
 	b.WriteString(fmt.Sprintf("%s\t\treturn nil\n", pad))
 	b.WriteString(fmt.Sprintf("%s\t}\n", pad))
 	b.WriteString(fmt.Sprintf("%s\tvar %s error\n", pad, errV))
@@ -92,8 +86,8 @@ func renderFlowRetryText(st *flowRenderState, action flowir.FlowRetry, indent in
 	b.WriteString(fmt.Sprintf("%s\t}\n", pad))
 	b.WriteString(fmt.Sprintf("%s\tif %s != nil {\n", pad, errV))
 	b.WriteString(fmt.Sprintf("%s\t\t_flowLastError = %s\n", pad, errV))
-	if flowNestedStepCount(st, "_catch", catchSteps) > 0 {
-		b.WriteString(renderFlowNestedSteps(cloneFlowState(st), "_catch", catchSteps, indent+2))
+	if len(catchSteps) > 0 {
+		b.WriteString(renderTypedFlowSteps(cloneFlowState(st), catchSteps, indent+2))
 	} else {
 		b.WriteString(errReturn(st, pad+"\t\t", errV))
 	}
@@ -102,54 +96,56 @@ func renderFlowRetryText(st *flowRenderState, action flowir.FlowRetry, indent in
 	return b.String()
 }
 
-func renderFlowFallbackText(st *flowRenderState, action flowir.FlowFallback, indent int, sfx string) string {
+func renderFlowFallbackText(st *flowRenderState, step flowir.TypedStep, action flowir.FlowFallback, indent int, sfx string) string {
 	pad := strings.Repeat("\t", indent)
-	var mainSteps, fallbackSteps []normalizer.FlowStep
-	if flowNestedStepCount(st, "_do", mainSteps) == 0 || flowNestedStepCount(st, "_fallback", fallbackSteps) == 0 {
+	mainSteps, fallbackSteps := step.Children["_do"], step.Children["_fallback"]
+	if len(mainSteps) == 0 || len(fallbackSteps) == 0 {
 		return ""
 	}
 	runV, errV := "_fbRun"+sfx, "_fbErr"+sfx
 	var b strings.Builder
+	writeFlowCapturedVarDecls(&b, st, pad, indent, mainSteps, fallbackSteps)
 	b.WriteString(fmt.Sprintf("%s{\n", pad))
 	b.WriteString(fmt.Sprintf("%s\t%s := func() error {\n", pad, runV))
 	fbState := cloneFlowState(st)
 	fbState.returnErrOnly = true
-	b.WriteString(renderFlowNestedSteps(fbState, "_do", mainSteps, indent+2))
+	b.WriteString(renderTypedFlowSteps(fbState, mainSteps, indent+2))
 	b.WriteString(fmt.Sprintf("%s\t\treturn nil\n", pad))
 	b.WriteString(fmt.Sprintf("%s\t}\n", pad))
 	b.WriteString(fmt.Sprintf("%s\t%s := %s()\n", pad, errV, runV))
 	b.WriteString(fmt.Sprintf("%s\tif %s != nil {\n", pad, errV))
 	b.WriteString(fmt.Sprintf("%s\t\t_flowLastError = %s\n", pad, errV))
-	b.WriteString(renderFlowNestedSteps(cloneFlowState(st), "_fallback", fallbackSteps, indent+2))
+	b.WriteString(renderTypedFlowSteps(cloneFlowState(st), fallbackSteps, indent+2))
 	b.WriteString(fmt.Sprintf("%s\t}\n", pad))
 	b.WriteString(fmt.Sprintf("%s}\n", pad))
 	return b.String()
 }
 
-func renderFlowTimeoutText(st *flowRenderState, action flowir.FlowTimeout, indent int, sfx string) string {
+func renderFlowTimeoutText(st *flowRenderState, step flowir.TypedStep, action flowir.FlowTimeout, indent int, sfx string) string {
 	pad := strings.Repeat("\t", indent)
 	duration := normalizeFlowExpr(action.Duration.Source)
-	var doSteps, onTimeout []normalizer.FlowStep
-	if duration == "" || flowNestedStepCount(st, "_do", doSteps) == 0 {
+	doSteps, onTimeout := step.Children["_do"], step.Children["_onTimeout"]
+	if duration == "" || len(doSteps) == 0 {
 		return ""
 	}
 	toCtxV, toCancelV, toRunV, toErrV := "_toCtx"+sfx, "_toCancel"+sfx, "_toRun"+sfx, "_toErr"+sfx
 	var b strings.Builder
+	writeFlowCapturedVarDecls(&b, st, pad, indent, doSteps, onTimeout)
 	b.WriteString(fmt.Sprintf("%s{\n", pad))
 	b.WriteString(fmt.Sprintf("%s\t%s, %s := context.WithTimeout(ctx, %s)\n", pad, toCtxV, toCancelV, duration))
 	b.WriteString(fmt.Sprintf("%s\tdefer %s()\n", pad, toCancelV))
 	b.WriteString(fmt.Sprintf("%s\t%s := func(ctx context.Context) error {\n", pad, toRunV))
 	toState := cloneFlowState(st)
 	toState.returnErrOnly = true
-	b.WriteString(renderFlowNestedSteps(toState, "_do", doSteps, indent+2))
+	b.WriteString(renderTypedFlowSteps(toState, doSteps, indent+2))
 	b.WriteString(fmt.Sprintf("%s\t\treturn nil\n", pad))
 	b.WriteString(fmt.Sprintf("%s\t}\n", pad))
 	b.WriteString(fmt.Sprintf("%s\t%s := %s(%s)\n", pad, toErrV, toRunV, toCtxV))
 	b.WriteString(fmt.Sprintf("%s\tif %s != nil {\n", pad, toErrV))
 	b.WriteString(fmt.Sprintf("%s\t\t_flowLastError = %s\n", pad, toErrV))
 	b.WriteString(fmt.Sprintf("%s\t\tif %s.Err() == context.DeadlineExceeded {\n", pad, toCtxV))
-	if flowNestedStepCount(st, "_onTimeout", onTimeout) > 0 {
-		b.WriteString(renderFlowNestedSteps(cloneFlowState(st), "_onTimeout", onTimeout, indent+3))
+	if len(onTimeout) > 0 {
+		b.WriteString(renderTypedFlowSteps(cloneFlowState(st), onTimeout, indent+3))
 	} else {
 		b.WriteString(errReturn(st, pad+"\t\t\t", "errors.New(http.StatusGatewayTimeout, \"TIMEOUT\", \"flow step timed out\")"))
 	}
@@ -159,4 +155,15 @@ func renderFlowTimeoutText(st *flowRenderState, action flowir.FlowTimeout, inden
 	b.WriteString(fmt.Sprintf("%s\t}\n", pad))
 	b.WriteString(fmt.Sprintf("%s}\n", pad))
 	return b.String()
+}
+
+// writeFlowCapturedVarDecls declares, before the block, the variables its
+// branches declare (backlog 41, 53), and marks them declared in st so the
+// branches assign them and the steps after the block read them.
+func writeFlowCapturedVarDecls(b *strings.Builder, st *flowRenderState, pad string, indent int, branches ...[]flowir.TypedStep) {
+	newVars := collectTypedFlowBranchNewVars(st, indent, branches...)
+	for _, varName := range sortedFlowCapturedVarNames(newVars) {
+		b.WriteString(fmt.Sprintf("%svar %s %s\n", pad, varName, newVars[varName].typ))
+	}
+	declareFlowCapturedVars(st, newVars)
 }

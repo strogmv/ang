@@ -66,6 +66,18 @@ func (e *Emitter) EmitConventionsDoc(schema *ir.Schema) error {
 	}
 	b.WriteString("\n")
 
+	b.WriteString("## Optional backend outputs\n\n")
+	b.WriteString("An output listed in `backend_skip` of the target (cue/project) is not generated, and the next build removes what an earlier one wrote for it; remove it from the list to get it back.\n\n")
+	b.WriteString("| Output | Status | What it is |\n|---|---|---|\n")
+	for _, o := range BackendOutputs {
+		status := "generated"
+		if !e.backendOutputEnabled(o.Key) {
+			status = "skipped"
+		}
+		fmt.Fprintf(&b, "| `%s` | %s | %s |\n", o.Key, status, o.Description)
+	}
+	b.WriteString("\n")
+
 	b.WriteString("## Generated files\n\n")
 	b.WriteString("`ang-generated.txt` lists every file ANG generates in this project. Do not edit a listed file: the next build overwrites it. A listed file the project stops generating is removed by the next build; a file that was never listed is left alone.\n\n")
 

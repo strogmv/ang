@@ -97,6 +97,43 @@ The build first vendors ANG's CUE schema into
 only warns and `--check` lists those files among the differences
 (docs/schema.md).
 
+#### Optional outputs: `backend_skip` and `frontend_sdk_skip`
+
+A project turns off generated parts it does not use in its target
+(cue/project), and the build stays complete: a skipped part is not generated,
+the next build removes the files an earlier one wrote for it (they are in
+`ang-generated.txt`), and `ang build --check` is green right after. Remove a
+name from the list to get the part back. `docs/ang/conventions.md` of a
+project lists every optional part and whether it is generated.
+
+```cue
+state: targets: [{
+	name: "go"
+	// …
+	backend_skip: ["atlas-apply-script", "contract-tests", "k8s-manifests"]
+	frontend_sdk_skip: ["mocks", "routes"]
+}]
+```
+
+`backend_skip` names emitter steps, in kebab case (`compiler/emitter`
+`BackendOutputs`):
+
+| Name | Step | Files |
+|---|---|---|
+| `atlas-apply-script` | Atlas Apply Script | `scripts/atlas-apply.sh` (`atlas migrate apply` of `db/migrations`, outside any migration ledger the project keeps) |
+| `contract-tests` | Contract Tests | `tests/contract/contract_test.go` |
+| `k8s-manifests` | K8s Manifests | `deploy/k8s/server-{configmap,deployment,service}.yaml` (one set per service for microservices) |
+
+`frontend_sdk_skip` names SDK modules (`mocks`, `routes`, `app-router`,
+`prefetch`, `format`, `pages`, `gdpr-policy`, `cookie-banner`, `a11y`,
+`error-boundaries`, `suspense-boundaries`, `ui-forms-alias`). An unknown name
+in either list fails the build and lists the valid ones. A closed `#Target`
+of the project declares the fields (`backend_skip: [...string] | *[]`).
+
+`--skip-contract-tests` is for one run: the build is partial, so it removes
+nothing and `--check` does not compare against it. Use `backend_skip:
+["contract-tests"]` to stop generating the contract tests for good.
+
 Planning mode:
 
 ```bash

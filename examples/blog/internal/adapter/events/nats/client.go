@@ -4,8 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	natspkg "github.com/nats-io/nats.go"
 	"github.com/example/blog/internal/domain"
+	"github.com/example/blog/internal/pkg/logger"
+	natspkg "github.com/nats-io/nats.go"
 	"time"
 )
 
@@ -28,19 +29,31 @@ func (c *Client) Close() {
 	c.nc.Close()
 }
 
+// Conn is the underlying connection (JetStream users: live rooms).
+func (c *Client) Conn() *natspkg.Conn {
+	if c == nil {
+		return nil
+	}
+	return c.nc
+}
+
 func (c *Client) IsConnected() bool {
 	return c.nc != nil && c.nc.Status() == natspkg.CONNECTED
 }
 
 func (c *Client) SubscribeRaw(subject string, handler func(data []byte) error) (*natspkg.Subscription, error) {
 	return c.nc.Subscribe(subject, func(msg *natspkg.Msg) {
-		_ = handler(msg.Data)
+		// Core NATS has no redelivery: an event handler's error has no caller to
+		// reach, so it is logged and counted here rather than dropped.
+		logger.HandlerFailed("nats", subject, handler(msg.Data))
 	})
 }
 
 func (c *Client) SubscribeQueueRaw(subject string, queue string, handler func(data []byte) error) (*natspkg.Subscription, error) {
 	return c.nc.QueueSubscribe(subject, queue, func(msg *natspkg.Msg) {
-		_ = handler(msg.Data)
+		// Core NATS has no redelivery: an event handler's error has no caller to
+		// reach, so it is logged and counted here rather than dropped.
+		logger.HandlerFailed("nats", subject, handler(msg.Data))
 	})
 }
 
@@ -135,14 +148,14 @@ func (c *Client) SubscribeCommentCreated(handler func(context.Context, domain.Co
 			defer func() { <-sem }()
 			defer func() {
 				if r := recover(); r != nil {
-					fmt.Printf("NATS handler panic recovered [CommentCreated]: %v\n", r)
+					logger.Recovered("nats", "CommentCreated", r)
 				}
 			}()
 			var event domain.CommentCreated
 			if err := json.Unmarshal(msg.Data, &event); err != nil {
 				return
 			}
-			_ = handler(context.Background(), event)
+			logger.HandlerFailed("nats", "CommentCreated", handler(context.Background(), event))
 		}()
 	})
 }
@@ -187,14 +200,14 @@ func (c *Client) SubscribePostCreated(handler func(context.Context, domain.PostC
 			defer func() { <-sem }()
 			defer func() {
 				if r := recover(); r != nil {
-					fmt.Printf("NATS handler panic recovered [PostCreated]: %v\n", r)
+					logger.Recovered("nats", "PostCreated", r)
 				}
 			}()
 			var event domain.PostCreated
 			if err := json.Unmarshal(msg.Data, &event); err != nil {
 				return
 			}
-			_ = handler(context.Background(), event)
+			logger.HandlerFailed("nats", "PostCreated", handler(context.Background(), event))
 		}()
 	})
 }
@@ -239,14 +252,14 @@ func (c *Client) SubscribePostPublished(handler func(context.Context, domain.Pos
 			defer func() { <-sem }()
 			defer func() {
 				if r := recover(); r != nil {
-					fmt.Printf("NATS handler panic recovered [PostPublished]: %v\n", r)
+					logger.Recovered("nats", "PostPublished", r)
 				}
 			}()
 			var event domain.PostPublished
 			if err := json.Unmarshal(msg.Data, &event); err != nil {
 				return
 			}
-			_ = handler(context.Background(), event)
+			logger.HandlerFailed("nats", "PostPublished", handler(context.Background(), event))
 		}()
 	})
 }
@@ -291,14 +304,14 @@ func (c *Client) SubscribePostUpdated(handler func(context.Context, domain.PostU
 			defer func() { <-sem }()
 			defer func() {
 				if r := recover(); r != nil {
-					fmt.Printf("NATS handler panic recovered [PostUpdated]: %v\n", r)
+					logger.Recovered("nats", "PostUpdated", r)
 				}
 			}()
 			var event domain.PostUpdated
 			if err := json.Unmarshal(msg.Data, &event); err != nil {
 				return
 			}
-			_ = handler(context.Background(), event)
+			logger.HandlerFailed("nats", "PostUpdated", handler(context.Background(), event))
 		}()
 	})
 }
@@ -343,14 +356,14 @@ func (c *Client) SubscribeUserLoggedIn(handler func(context.Context, domain.User
 			defer func() { <-sem }()
 			defer func() {
 				if r := recover(); r != nil {
-					fmt.Printf("NATS handler panic recovered [UserLoggedIn]: %v\n", r)
+					logger.Recovered("nats", "UserLoggedIn", r)
 				}
 			}()
 			var event domain.UserLoggedIn
 			if err := json.Unmarshal(msg.Data, &event); err != nil {
 				return
 			}
-			_ = handler(context.Background(), event)
+			logger.HandlerFailed("nats", "UserLoggedIn", handler(context.Background(), event))
 		}()
 	})
 }
@@ -395,14 +408,14 @@ func (c *Client) SubscribeUserRegistered(handler func(context.Context, domain.Us
 			defer func() { <-sem }()
 			defer func() {
 				if r := recover(); r != nil {
-					fmt.Printf("NATS handler panic recovered [UserRegistered]: %v\n", r)
+					logger.Recovered("nats", "UserRegistered", r)
 				}
 			}()
 			var event domain.UserRegistered
 			if err := json.Unmarshal(msg.Data, &event); err != nil {
 				return
 			}
-			_ = handler(context.Background(), event)
+			logger.HandlerFailed("nats", "UserRegistered", handler(context.Background(), event))
 		}()
 	})
 }
@@ -438,7 +451,7 @@ func (c *Client) Subscribe(ctx context.Context, name string, match string, handl
 		if jErr := json.Unmarshal(msg.Data, &payload); jErr != nil {
 			return
 		}
-		go handler(ctx, payload)
+		logger.Go("nats", name, func() { handler(ctx, payload) })
 	})
 	return err
 }

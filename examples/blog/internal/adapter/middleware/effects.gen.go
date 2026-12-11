@@ -10,10 +10,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/prometheus/client_golang/prometheus"
-	"github.com/prometheus/client_golang/prometheus/promauto"
 	"github.com/example/blog/internal/domain"
 	"github.com/example/blog/internal/port"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	oteltrace "go.opentelemetry.io/otel/trace"
@@ -424,6 +424,13 @@ func (m *fileStorageMiddleware) PresignGet(ctx context.Context, key string, expi
 	cacheKey := fmt.Sprintf("storage:PresignGet:%s:%s", key, expiresIn.String())
 	return runValue[string](ctx, m.policy, "storage", "PresignGet", cacheKey, func(ctx context.Context) (string, error) {
 		return m.next.PresignGet(ctx, key, expiresIn)
+	})
+}
+
+func (m *fileStorageMiddleware) PresignGetWithDisposition(ctx context.Context, key string, expiresIn time.Duration, disposition string) (string, error) {
+	cacheKey := fmt.Sprintf("storage:PresignGet:%s:%s:%s", key, expiresIn.String(), disposition)
+	return runValue[string](ctx, m.policy, "storage", "PresignGet", cacheKey, func(ctx context.Context) (string, error) {
+		return m.next.PresignGetWithDisposition(ctx, key, expiresIn, disposition)
 	})
 }
 

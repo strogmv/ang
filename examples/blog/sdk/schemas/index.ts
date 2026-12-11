@@ -41,7 +41,6 @@ export type Tag = z.infer<typeof TagSchema>;
 export const UserSchema = z.object({
   id: z.string(),
   email: z.string().email(),
-  passwordHash: z.string(),
   name: z.string(),
   role: z.string(),
   avatarUrl: z.string().url(),
@@ -248,9 +247,16 @@ export type GetProfileResponse = z.infer<typeof GetProfileResponseSchema>;
 export const LoginResponseSchema = z.object({
   accessToken: z.string(),
   refreshToken: z.string(),
-  user: z.any(),
+  user: z.lazy(() => LoginResponseUserSchema),
 });
 export type LoginResponse = z.infer<typeof LoginResponseSchema>;
+export const LoginResponseUserSchema = z.object({
+  id: z.string(),
+  email: z.string().email(),
+  name: z.string(),
+  role: z.string(),
+});
+export type LoginResponseUser = z.infer<typeof LoginResponseUserSchema>;
 export const OnUserLoggedInAuditResponseSchema = z.object({
   ok: z.boolean(),
 });

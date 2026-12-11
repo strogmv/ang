@@ -3,6 +3,7 @@ package mock
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/example/blog/internal/port"
@@ -15,6 +16,11 @@ type MockStateStore struct {
 	SetCalls    []MockStateStoreSetCall
 	DeleteFunc  func(ctx context.Context, key string) error
 	DeleteCalls []MockStateStoreDeleteCall
+
+	// callsMu guards every <Method>Calls slice: a call appends under it and
+	// <Method>CallsSnapshot reads under it. The slices stay exported so a
+	// single-goroutine test can still read them directly.
+	callsMu sync.Mutex
 }
 
 var _ port.StateStore = (*MockStateStore)(nil)
@@ -29,13 +35,23 @@ type MockStateStoreGetCall struct {
 }
 
 func (m *MockStateStore) Get(ctx context.Context, key string) ([]byte, error) {
+	m.callsMu.Lock()
 	m.GetCalls = append(m.GetCalls, MockStateStoreGetCall{Ctx: ctx, Key: key})
+	m.callsMu.Unlock()
 	if m.GetFunc != nil {
 		return m.GetFunc(ctx, key)
 	}
 	var ret0 []byte
 	var ret1 error
 	return ret0, ret1
+}
+
+// GetCallsSnapshot returns a copy of the recorded Get calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockStateStore) GetCallsSnapshot() []MockStateStoreGetCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockStateStoreGetCall(nil), m.GetCalls...)
 }
 
 type MockStateStoreSetCall struct {
@@ -46,12 +62,22 @@ type MockStateStoreSetCall struct {
 }
 
 func (m *MockStateStore) Set(ctx context.Context, key string, value []byte, ttl time.Duration) error {
+	m.callsMu.Lock()
 	m.SetCalls = append(m.SetCalls, MockStateStoreSetCall{Ctx: ctx, Key: key, Value: value, TTL: ttl})
+	m.callsMu.Unlock()
 	if m.SetFunc != nil {
 		return m.SetFunc(ctx, key, value, ttl)
 	}
 	var ret0 error
 	return ret0
+}
+
+// SetCallsSnapshot returns a copy of the recorded Set calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockStateStore) SetCallsSnapshot() []MockStateStoreSetCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockStateStoreSetCall(nil), m.SetCalls...)
 }
 
 type MockStateStoreDeleteCall struct {
@@ -60,10 +86,20 @@ type MockStateStoreDeleteCall struct {
 }
 
 func (m *MockStateStore) Delete(ctx context.Context, key string) error {
+	m.callsMu.Lock()
 	m.DeleteCalls = append(m.DeleteCalls, MockStateStoreDeleteCall{Ctx: ctx, Key: key})
+	m.callsMu.Unlock()
 	if m.DeleteFunc != nil {
 		return m.DeleteFunc(ctx, key)
 	}
 	var ret0 error
 	return ret0
+}
+
+// DeleteCallsSnapshot returns a copy of the recorded Delete calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockStateStore) DeleteCallsSnapshot() []MockStateStoreDeleteCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockStateStoreDeleteCall(nil), m.DeleteCalls...)
 }

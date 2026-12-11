@@ -27,10 +27,13 @@ import (
 
 	{{ if or .HasCache (or (eq .AuthRefreshStore "redis") (eq .AuthRefreshStore "hybrid")) }}cacheRedis "{{.GoModule}}/internal/adapter/cache/redis"
 	"{{.GoModule}}/internal/pkg/presence"{{ end }}
-	{{ if .HasNats }}
+	{{/* natsClient is always declared (a nil *nats.Client for ReadinessHandler
+	     when no service publishes or subscribes), so the adapter is always
+	     imported; a project without events did not compile. */}}
 	"{{.GoModule}}/internal/adapter/events/nats"
+	{{- if .HasNats }}
 	"{{.GoModule}}/internal/domain"
-	{{ end }}
+	{{- end }}
 	{{ if $needsS3 }}
 	"{{.GoModule}}/internal/adapter/storage/s3"
 	{{ end }}

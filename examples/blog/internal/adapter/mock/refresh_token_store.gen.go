@@ -3,6 +3,7 @@ package mock
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/example/blog/internal/port"
@@ -19,6 +20,11 @@ type MockRefreshTokenStore struct {
 	RevokeAllCalls []MockRefreshTokenStoreRevokeAllCall
 	FindFunc       func(ctx context.Context, token string) (*port.RefreshTokenRecord, error)
 	FindCalls      []MockRefreshTokenStoreFindCall
+
+	// callsMu guards every <Method>Calls slice: a call appends under it and
+	// <Method>CallsSnapshot reads under it. The slices stay exported so a
+	// single-goroutine test can still read them directly.
+	callsMu sync.Mutex
 }
 
 var _ port.RefreshTokenStore = (*MockRefreshTokenStore)(nil)
@@ -35,12 +41,22 @@ type MockRefreshTokenStoreSaveCall struct {
 }
 
 func (m *MockRefreshTokenStore) Save(ctx context.Context, token string, userID string, expiresAt time.Time) error {
+	m.callsMu.Lock()
 	m.SaveCalls = append(m.SaveCalls, MockRefreshTokenStoreSaveCall{Ctx: ctx, Token: token, UserID: userID, ExpiresAt: expiresAt})
+	m.callsMu.Unlock()
 	if m.SaveFunc != nil {
 		return m.SaveFunc(ctx, token, userID, expiresAt)
 	}
 	var ret0 error
 	return ret0
+}
+
+// SaveCallsSnapshot returns a copy of the recorded Save calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockRefreshTokenStore) SaveCallsSnapshot() []MockRefreshTokenStoreSaveCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockRefreshTokenStoreSaveCall(nil), m.SaveCalls...)
 }
 
 type MockRefreshTokenStoreRotateCall struct {
@@ -52,12 +68,22 @@ type MockRefreshTokenStoreRotateCall struct {
 }
 
 func (m *MockRefreshTokenStore) Rotate(ctx context.Context, oldToken string, newToken string, userID string, expiresAt time.Time) error {
+	m.callsMu.Lock()
 	m.RotateCalls = append(m.RotateCalls, MockRefreshTokenStoreRotateCall{Ctx: ctx, OldToken: oldToken, NewToken: newToken, UserID: userID, ExpiresAt: expiresAt})
+	m.callsMu.Unlock()
 	if m.RotateFunc != nil {
 		return m.RotateFunc(ctx, oldToken, newToken, userID, expiresAt)
 	}
 	var ret0 error
 	return ret0
+}
+
+// RotateCallsSnapshot returns a copy of the recorded Rotate calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockRefreshTokenStore) RotateCallsSnapshot() []MockRefreshTokenStoreRotateCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockRefreshTokenStoreRotateCall(nil), m.RotateCalls...)
 }
 
 type MockRefreshTokenStoreRevokeCall struct {
@@ -66,12 +92,22 @@ type MockRefreshTokenStoreRevokeCall struct {
 }
 
 func (m *MockRefreshTokenStore) Revoke(ctx context.Context, token string) error {
+	m.callsMu.Lock()
 	m.RevokeCalls = append(m.RevokeCalls, MockRefreshTokenStoreRevokeCall{Ctx: ctx, Token: token})
+	m.callsMu.Unlock()
 	if m.RevokeFunc != nil {
 		return m.RevokeFunc(ctx, token)
 	}
 	var ret0 error
 	return ret0
+}
+
+// RevokeCallsSnapshot returns a copy of the recorded Revoke calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockRefreshTokenStore) RevokeCallsSnapshot() []MockRefreshTokenStoreRevokeCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockRefreshTokenStoreRevokeCall(nil), m.RevokeCalls...)
 }
 
 type MockRefreshTokenStoreRevokeAllCall struct {
@@ -80,12 +116,22 @@ type MockRefreshTokenStoreRevokeAllCall struct {
 }
 
 func (m *MockRefreshTokenStore) RevokeAll(ctx context.Context, userID string) error {
+	m.callsMu.Lock()
 	m.RevokeAllCalls = append(m.RevokeAllCalls, MockRefreshTokenStoreRevokeAllCall{Ctx: ctx, UserID: userID})
+	m.callsMu.Unlock()
 	if m.RevokeAllFunc != nil {
 		return m.RevokeAllFunc(ctx, userID)
 	}
 	var ret0 error
 	return ret0
+}
+
+// RevokeAllCallsSnapshot returns a copy of the recorded RevokeAll calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockRefreshTokenStore) RevokeAllCallsSnapshot() []MockRefreshTokenStoreRevokeAllCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockRefreshTokenStoreRevokeAllCall(nil), m.RevokeAllCalls...)
 }
 
 type MockRefreshTokenStoreFindCall struct {
@@ -94,11 +140,21 @@ type MockRefreshTokenStoreFindCall struct {
 }
 
 func (m *MockRefreshTokenStore) Find(ctx context.Context, token string) (*port.RefreshTokenRecord, error) {
+	m.callsMu.Lock()
 	m.FindCalls = append(m.FindCalls, MockRefreshTokenStoreFindCall{Ctx: ctx, Token: token})
+	m.callsMu.Unlock()
 	if m.FindFunc != nil {
 		return m.FindFunc(ctx, token)
 	}
 	var ret0 *port.RefreshTokenRecord
 	var ret1 error
 	return ret0, ret1
+}
+
+// FindCallsSnapshot returns a copy of the recorded Find calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockRefreshTokenStore) FindCallsSnapshot() []MockRefreshTokenStoreFindCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockRefreshTokenStoreFindCall(nil), m.FindCalls...)
 }

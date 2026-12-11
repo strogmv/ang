@@ -3,6 +3,7 @@ package mock
 
 import (
 	"context"
+	"sync"
 
 	"github.com/example/blog/internal/port"
 )
@@ -50,6 +51,11 @@ type MockBlog struct {
 	UpdatePostCalls                 []MockBlogUpdatePostCall
 	UpdateTagFunc                   func(ctx context.Context, req port.UpdateTagRequest) (port.UpdateTagResponse, error)
 	UpdateTagCalls                  []MockBlogUpdateTagCall
+
+	// callsMu guards every <Method>Calls slice: a call appends under it and
+	// <Method>CallsSnapshot reads under it. The slices stay exported so a
+	// single-goroutine test can still read them directly.
+	callsMu sync.Mutex
 }
 
 var _ port.Blog = (*MockBlog)(nil)
@@ -64,7 +70,9 @@ type MockBlogArchivePostCall struct {
 }
 
 func (m *MockBlog) ArchivePost(ctx context.Context, req port.ArchivePostRequest) (port.ArchivePostResponse, error) {
+	m.callsMu.Lock()
 	m.ArchivePostCalls = append(m.ArchivePostCalls, MockBlogArchivePostCall{Ctx: ctx, Req: req})
+	m.callsMu.Unlock()
 	if m.ArchivePostFunc != nil {
 		return m.ArchivePostFunc(ctx, req)
 	}
@@ -73,13 +81,23 @@ func (m *MockBlog) ArchivePost(ctx context.Context, req port.ArchivePostRequest)
 	return ret0, ret1
 }
 
+// ArchivePostCallsSnapshot returns a copy of the recorded ArchivePost calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockBlog) ArchivePostCallsSnapshot() []MockBlogArchivePostCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockBlogArchivePostCall(nil), m.ArchivePostCalls...)
+}
+
 type MockBlogCreateCommentCall struct {
 	Ctx context.Context
 	Req port.CreateCommentRequest
 }
 
 func (m *MockBlog) CreateComment(ctx context.Context, req port.CreateCommentRequest) (port.CreateCommentResponse, error) {
+	m.callsMu.Lock()
 	m.CreateCommentCalls = append(m.CreateCommentCalls, MockBlogCreateCommentCall{Ctx: ctx, Req: req})
+	m.callsMu.Unlock()
 	if m.CreateCommentFunc != nil {
 		return m.CreateCommentFunc(ctx, req)
 	}
@@ -88,13 +106,23 @@ func (m *MockBlog) CreateComment(ctx context.Context, req port.CreateCommentRequ
 	return ret0, ret1
 }
 
+// CreateCommentCallsSnapshot returns a copy of the recorded CreateComment calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockBlog) CreateCommentCallsSnapshot() []MockBlogCreateCommentCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockBlogCreateCommentCall(nil), m.CreateCommentCalls...)
+}
+
 type MockBlogCreatePostCall struct {
 	Ctx context.Context
 	Req port.CreatePostRequest
 }
 
 func (m *MockBlog) CreatePost(ctx context.Context, req port.CreatePostRequest) (port.CreatePostResponse, error) {
+	m.callsMu.Lock()
 	m.CreatePostCalls = append(m.CreatePostCalls, MockBlogCreatePostCall{Ctx: ctx, Req: req})
+	m.callsMu.Unlock()
 	if m.CreatePostFunc != nil {
 		return m.CreatePostFunc(ctx, req)
 	}
@@ -103,13 +131,23 @@ func (m *MockBlog) CreatePost(ctx context.Context, req port.CreatePostRequest) (
 	return ret0, ret1
 }
 
+// CreatePostCallsSnapshot returns a copy of the recorded CreatePost calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockBlog) CreatePostCallsSnapshot() []MockBlogCreatePostCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockBlogCreatePostCall(nil), m.CreatePostCalls...)
+}
+
 type MockBlogCreateTagCall struct {
 	Ctx context.Context
 	Req port.CreateTagRequest
 }
 
 func (m *MockBlog) CreateTag(ctx context.Context, req port.CreateTagRequest) (port.CreateTagResponse, error) {
+	m.callsMu.Lock()
 	m.CreateTagCalls = append(m.CreateTagCalls, MockBlogCreateTagCall{Ctx: ctx, Req: req})
+	m.callsMu.Unlock()
 	if m.CreateTagFunc != nil {
 		return m.CreateTagFunc(ctx, req)
 	}
@@ -118,13 +156,23 @@ func (m *MockBlog) CreateTag(ctx context.Context, req port.CreateTagRequest) (po
 	return ret0, ret1
 }
 
+// CreateTagCallsSnapshot returns a copy of the recorded CreateTag calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockBlog) CreateTagCallsSnapshot() []MockBlogCreateTagCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockBlogCreateTagCall(nil), m.CreateTagCalls...)
+}
+
 type MockBlogDeleteCommentCall struct {
 	Ctx context.Context
 	Req port.DeleteCommentRequest
 }
 
 func (m *MockBlog) DeleteComment(ctx context.Context, req port.DeleteCommentRequest) (port.DeleteCommentResponse, error) {
+	m.callsMu.Lock()
 	m.DeleteCommentCalls = append(m.DeleteCommentCalls, MockBlogDeleteCommentCall{Ctx: ctx, Req: req})
+	m.callsMu.Unlock()
 	if m.DeleteCommentFunc != nil {
 		return m.DeleteCommentFunc(ctx, req)
 	}
@@ -133,13 +181,23 @@ func (m *MockBlog) DeleteComment(ctx context.Context, req port.DeleteCommentRequ
 	return ret0, ret1
 }
 
+// DeleteCommentCallsSnapshot returns a copy of the recorded DeleteComment calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockBlog) DeleteCommentCallsSnapshot() []MockBlogDeleteCommentCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockBlogDeleteCommentCall(nil), m.DeleteCommentCalls...)
+}
+
 type MockBlogDeletePostCall struct {
 	Ctx context.Context
 	Req port.DeletePostRequest
 }
 
 func (m *MockBlog) DeletePost(ctx context.Context, req port.DeletePostRequest) (port.DeletePostResponse, error) {
+	m.callsMu.Lock()
 	m.DeletePostCalls = append(m.DeletePostCalls, MockBlogDeletePostCall{Ctx: ctx, Req: req})
+	m.callsMu.Unlock()
 	if m.DeletePostFunc != nil {
 		return m.DeletePostFunc(ctx, req)
 	}
@@ -148,13 +206,23 @@ func (m *MockBlog) DeletePost(ctx context.Context, req port.DeletePostRequest) (
 	return ret0, ret1
 }
 
+// DeletePostCallsSnapshot returns a copy of the recorded DeletePost calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockBlog) DeletePostCallsSnapshot() []MockBlogDeletePostCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockBlogDeletePostCall(nil), m.DeletePostCalls...)
+}
+
 type MockBlogDeleteTagCall struct {
 	Ctx context.Context
 	Req port.DeleteTagRequest
 }
 
 func (m *MockBlog) DeleteTag(ctx context.Context, req port.DeleteTagRequest) (port.DeleteTagResponse, error) {
+	m.callsMu.Lock()
 	m.DeleteTagCalls = append(m.DeleteTagCalls, MockBlogDeleteTagCall{Ctx: ctx, Req: req})
+	m.callsMu.Unlock()
 	if m.DeleteTagFunc != nil {
 		return m.DeleteTagFunc(ctx, req)
 	}
@@ -163,13 +231,23 @@ func (m *MockBlog) DeleteTag(ctx context.Context, req port.DeleteTagRequest) (po
 	return ret0, ret1
 }
 
+// DeleteTagCallsSnapshot returns a copy of the recorded DeleteTag calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockBlog) DeleteTagCallsSnapshot() []MockBlogDeleteTagCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockBlogDeleteTagCall(nil), m.DeleteTagCalls...)
+}
+
 type MockBlogGetPostCall struct {
 	Ctx context.Context
 	Req port.GetPostRequest
 }
 
 func (m *MockBlog) GetPost(ctx context.Context, req port.GetPostRequest) (port.GetPostResponse, error) {
+	m.callsMu.Lock()
 	m.GetPostCalls = append(m.GetPostCalls, MockBlogGetPostCall{Ctx: ctx, Req: req})
+	m.callsMu.Unlock()
 	if m.GetPostFunc != nil {
 		return m.GetPostFunc(ctx, req)
 	}
@@ -178,13 +256,23 @@ func (m *MockBlog) GetPost(ctx context.Context, req port.GetPostRequest) (port.G
 	return ret0, ret1
 }
 
+// GetPostCallsSnapshot returns a copy of the recorded GetPost calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockBlog) GetPostCallsSnapshot() []MockBlogGetPostCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockBlogGetPostCall(nil), m.GetPostCalls...)
+}
+
 type MockBlogListCommentsCall struct {
 	Ctx context.Context
 	Req port.ListCommentsRequest
 }
 
 func (m *MockBlog) ListComments(ctx context.Context, req port.ListCommentsRequest) (port.ListCommentsResponse, error) {
+	m.callsMu.Lock()
 	m.ListCommentsCalls = append(m.ListCommentsCalls, MockBlogListCommentsCall{Ctx: ctx, Req: req})
+	m.callsMu.Unlock()
 	if m.ListCommentsFunc != nil {
 		return m.ListCommentsFunc(ctx, req)
 	}
@@ -193,13 +281,23 @@ func (m *MockBlog) ListComments(ctx context.Context, req port.ListCommentsReques
 	return ret0, ret1
 }
 
+// ListCommentsCallsSnapshot returns a copy of the recorded ListComments calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockBlog) ListCommentsCallsSnapshot() []MockBlogListCommentsCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockBlogListCommentsCall(nil), m.ListCommentsCalls...)
+}
+
 type MockBlogListMyPostsCall struct {
 	Ctx context.Context
 	Req port.ListMyPostsRequest
 }
 
 func (m *MockBlog) ListMyPosts(ctx context.Context, req port.ListMyPostsRequest) (port.ListMyPostsResponse, error) {
+	m.callsMu.Lock()
 	m.ListMyPostsCalls = append(m.ListMyPostsCalls, MockBlogListMyPostsCall{Ctx: ctx, Req: req})
+	m.callsMu.Unlock()
 	if m.ListMyPostsFunc != nil {
 		return m.ListMyPostsFunc(ctx, req)
 	}
@@ -208,13 +306,23 @@ func (m *MockBlog) ListMyPosts(ctx context.Context, req port.ListMyPostsRequest)
 	return ret0, ret1
 }
 
+// ListMyPostsCallsSnapshot returns a copy of the recorded ListMyPosts calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockBlog) ListMyPostsCallsSnapshot() []MockBlogListMyPostsCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockBlogListMyPostsCall(nil), m.ListMyPostsCalls...)
+}
+
 type MockBlogListPostsCall struct {
 	Ctx context.Context
 	Req port.ListPostsRequest
 }
 
 func (m *MockBlog) ListPosts(ctx context.Context, req port.ListPostsRequest) (port.ListPostsResponse, error) {
+	m.callsMu.Lock()
 	m.ListPostsCalls = append(m.ListPostsCalls, MockBlogListPostsCall{Ctx: ctx, Req: req})
+	m.callsMu.Unlock()
 	if m.ListPostsFunc != nil {
 		return m.ListPostsFunc(ctx, req)
 	}
@@ -223,13 +331,23 @@ func (m *MockBlog) ListPosts(ctx context.Context, req port.ListPostsRequest) (po
 	return ret0, ret1
 }
 
+// ListPostsCallsSnapshot returns a copy of the recorded ListPosts calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockBlog) ListPostsCallsSnapshot() []MockBlogListPostsCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockBlogListPostsCall(nil), m.ListPostsCalls...)
+}
+
 type MockBlogListTagsCall struct {
 	Ctx context.Context
 	Req port.ListTagsRequest
 }
 
 func (m *MockBlog) ListTags(ctx context.Context, req port.ListTagsRequest) (port.ListTagsResponse, error) {
+	m.callsMu.Lock()
 	m.ListTagsCalls = append(m.ListTagsCalls, MockBlogListTagsCall{Ctx: ctx, Req: req})
+	m.callsMu.Unlock()
 	if m.ListTagsFunc != nil {
 		return m.ListTagsFunc(ctx, req)
 	}
@@ -238,13 +356,23 @@ func (m *MockBlog) ListTags(ctx context.Context, req port.ListTagsRequest) (port
 	return ret0, ret1
 }
 
+// ListTagsCallsSnapshot returns a copy of the recorded ListTags calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockBlog) ListTagsCallsSnapshot() []MockBlogListTagsCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockBlogListTagsCall(nil), m.ListTagsCalls...)
+}
+
 type MockBlogOnCommentCreatedProjectionCall struct {
 	Ctx context.Context
 	Req port.OnCommentCreatedProjectionRequest
 }
 
 func (m *MockBlog) OnCommentCreatedProjection(ctx context.Context, req port.OnCommentCreatedProjectionRequest) (port.OnCommentCreatedProjectionResponse, error) {
+	m.callsMu.Lock()
 	m.OnCommentCreatedProjectionCalls = append(m.OnCommentCreatedProjectionCalls, MockBlogOnCommentCreatedProjectionCall{Ctx: ctx, Req: req})
+	m.callsMu.Unlock()
 	if m.OnCommentCreatedProjectionFunc != nil {
 		return m.OnCommentCreatedProjectionFunc(ctx, req)
 	}
@@ -253,13 +381,23 @@ func (m *MockBlog) OnCommentCreatedProjection(ctx context.Context, req port.OnCo
 	return ret0, ret1
 }
 
+// OnCommentCreatedProjectionCallsSnapshot returns a copy of the recorded OnCommentCreatedProjection calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockBlog) OnCommentCreatedProjectionCallsSnapshot() []MockBlogOnCommentCreatedProjectionCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockBlogOnCommentCreatedProjectionCall(nil), m.OnCommentCreatedProjectionCalls...)
+}
+
 type MockBlogOnPostCreatedProjectionCall struct {
 	Ctx context.Context
 	Req port.OnPostCreatedProjectionRequest
 }
 
 func (m *MockBlog) OnPostCreatedProjection(ctx context.Context, req port.OnPostCreatedProjectionRequest) (port.OnPostCreatedProjectionResponse, error) {
+	m.callsMu.Lock()
 	m.OnPostCreatedProjectionCalls = append(m.OnPostCreatedProjectionCalls, MockBlogOnPostCreatedProjectionCall{Ctx: ctx, Req: req})
+	m.callsMu.Unlock()
 	if m.OnPostCreatedProjectionFunc != nil {
 		return m.OnPostCreatedProjectionFunc(ctx, req)
 	}
@@ -268,13 +406,23 @@ func (m *MockBlog) OnPostCreatedProjection(ctx context.Context, req port.OnPostC
 	return ret0, ret1
 }
 
+// OnPostCreatedProjectionCallsSnapshot returns a copy of the recorded OnPostCreatedProjection calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockBlog) OnPostCreatedProjectionCallsSnapshot() []MockBlogOnPostCreatedProjectionCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockBlogOnPostCreatedProjectionCall(nil), m.OnPostCreatedProjectionCalls...)
+}
+
 type MockBlogOnPostPublishedProjectionCall struct {
 	Ctx context.Context
 	Req port.OnPostPublishedProjectionRequest
 }
 
 func (m *MockBlog) OnPostPublishedProjection(ctx context.Context, req port.OnPostPublishedProjectionRequest) (port.OnPostPublishedProjectionResponse, error) {
+	m.callsMu.Lock()
 	m.OnPostPublishedProjectionCalls = append(m.OnPostPublishedProjectionCalls, MockBlogOnPostPublishedProjectionCall{Ctx: ctx, Req: req})
+	m.callsMu.Unlock()
 	if m.OnPostPublishedProjectionFunc != nil {
 		return m.OnPostPublishedProjectionFunc(ctx, req)
 	}
@@ -283,13 +431,23 @@ func (m *MockBlog) OnPostPublishedProjection(ctx context.Context, req port.OnPos
 	return ret0, ret1
 }
 
+// OnPostPublishedProjectionCallsSnapshot returns a copy of the recorded OnPostPublishedProjection calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockBlog) OnPostPublishedProjectionCallsSnapshot() []MockBlogOnPostPublishedProjectionCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockBlogOnPostPublishedProjectionCall(nil), m.OnPostPublishedProjectionCalls...)
+}
+
 type MockBlogOnPostUpdatedProjectionCall struct {
 	Ctx context.Context
 	Req port.OnPostUpdatedProjectionRequest
 }
 
 func (m *MockBlog) OnPostUpdatedProjection(ctx context.Context, req port.OnPostUpdatedProjectionRequest) (port.OnPostUpdatedProjectionResponse, error) {
+	m.callsMu.Lock()
 	m.OnPostUpdatedProjectionCalls = append(m.OnPostUpdatedProjectionCalls, MockBlogOnPostUpdatedProjectionCall{Ctx: ctx, Req: req})
+	m.callsMu.Unlock()
 	if m.OnPostUpdatedProjectionFunc != nil {
 		return m.OnPostUpdatedProjectionFunc(ctx, req)
 	}
@@ -298,13 +456,23 @@ func (m *MockBlog) OnPostUpdatedProjection(ctx context.Context, req port.OnPostU
 	return ret0, ret1
 }
 
+// OnPostUpdatedProjectionCallsSnapshot returns a copy of the recorded OnPostUpdatedProjection calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockBlog) OnPostUpdatedProjectionCallsSnapshot() []MockBlogOnPostUpdatedProjectionCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockBlogOnPostUpdatedProjectionCall(nil), m.OnPostUpdatedProjectionCalls...)
+}
+
 type MockBlogPublishPostCall struct {
 	Ctx context.Context
 	Req port.PublishPostRequest
 }
 
 func (m *MockBlog) PublishPost(ctx context.Context, req port.PublishPostRequest) (port.PublishPostResponse, error) {
+	m.callsMu.Lock()
 	m.PublishPostCalls = append(m.PublishPostCalls, MockBlogPublishPostCall{Ctx: ctx, Req: req})
+	m.callsMu.Unlock()
 	if m.PublishPostFunc != nil {
 		return m.PublishPostFunc(ctx, req)
 	}
@@ -313,13 +481,23 @@ func (m *MockBlog) PublishPost(ctx context.Context, req port.PublishPostRequest)
 	return ret0, ret1
 }
 
+// PublishPostCallsSnapshot returns a copy of the recorded PublishPost calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockBlog) PublishPostCallsSnapshot() []MockBlogPublishPostCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockBlogPublishPostCall(nil), m.PublishPostCalls...)
+}
+
 type MockBlogSubmitPostCall struct {
 	Ctx context.Context
 	Req port.SubmitPostRequest
 }
 
 func (m *MockBlog) SubmitPost(ctx context.Context, req port.SubmitPostRequest) (port.SubmitPostResponse, error) {
+	m.callsMu.Lock()
 	m.SubmitPostCalls = append(m.SubmitPostCalls, MockBlogSubmitPostCall{Ctx: ctx, Req: req})
+	m.callsMu.Unlock()
 	if m.SubmitPostFunc != nil {
 		return m.SubmitPostFunc(ctx, req)
 	}
@@ -328,13 +506,23 @@ func (m *MockBlog) SubmitPost(ctx context.Context, req port.SubmitPostRequest) (
 	return ret0, ret1
 }
 
+// SubmitPostCallsSnapshot returns a copy of the recorded SubmitPost calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockBlog) SubmitPostCallsSnapshot() []MockBlogSubmitPostCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockBlogSubmitPostCall(nil), m.SubmitPostCalls...)
+}
+
 type MockBlogUpdateCommentCall struct {
 	Ctx context.Context
 	Req port.UpdateCommentRequest
 }
 
 func (m *MockBlog) UpdateComment(ctx context.Context, req port.UpdateCommentRequest) (port.UpdateCommentResponse, error) {
+	m.callsMu.Lock()
 	m.UpdateCommentCalls = append(m.UpdateCommentCalls, MockBlogUpdateCommentCall{Ctx: ctx, Req: req})
+	m.callsMu.Unlock()
 	if m.UpdateCommentFunc != nil {
 		return m.UpdateCommentFunc(ctx, req)
 	}
@@ -343,13 +531,23 @@ func (m *MockBlog) UpdateComment(ctx context.Context, req port.UpdateCommentRequ
 	return ret0, ret1
 }
 
+// UpdateCommentCallsSnapshot returns a copy of the recorded UpdateComment calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockBlog) UpdateCommentCallsSnapshot() []MockBlogUpdateCommentCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockBlogUpdateCommentCall(nil), m.UpdateCommentCalls...)
+}
+
 type MockBlogUpdatePostCall struct {
 	Ctx context.Context
 	Req port.UpdatePostRequest
 }
 
 func (m *MockBlog) UpdatePost(ctx context.Context, req port.UpdatePostRequest) (port.UpdatePostResponse, error) {
+	m.callsMu.Lock()
 	m.UpdatePostCalls = append(m.UpdatePostCalls, MockBlogUpdatePostCall{Ctx: ctx, Req: req})
+	m.callsMu.Unlock()
 	if m.UpdatePostFunc != nil {
 		return m.UpdatePostFunc(ctx, req)
 	}
@@ -358,17 +556,35 @@ func (m *MockBlog) UpdatePost(ctx context.Context, req port.UpdatePostRequest) (
 	return ret0, ret1
 }
 
+// UpdatePostCallsSnapshot returns a copy of the recorded UpdatePost calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockBlog) UpdatePostCallsSnapshot() []MockBlogUpdatePostCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockBlogUpdatePostCall(nil), m.UpdatePostCalls...)
+}
+
 type MockBlogUpdateTagCall struct {
 	Ctx context.Context
 	Req port.UpdateTagRequest
 }
 
 func (m *MockBlog) UpdateTag(ctx context.Context, req port.UpdateTagRequest) (port.UpdateTagResponse, error) {
+	m.callsMu.Lock()
 	m.UpdateTagCalls = append(m.UpdateTagCalls, MockBlogUpdateTagCall{Ctx: ctx, Req: req})
+	m.callsMu.Unlock()
 	if m.UpdateTagFunc != nil {
 		return m.UpdateTagFunc(ctx, req)
 	}
 	var ret0 port.UpdateTagResponse
 	var ret1 error
 	return ret0, ret1
+}
+
+// UpdateTagCallsSnapshot returns a copy of the recorded UpdateTag calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockBlog) UpdateTagCallsSnapshot() []MockBlogUpdateTagCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockBlogUpdateTagCall(nil), m.UpdateTagCalls...)
 }

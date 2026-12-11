@@ -335,7 +335,17 @@ export interface LoginResponse {
   /**  */
   refreshToken: string;
   /**  */
-  user: any;
+  user: LoginResponseUser;
+}
+export interface LoginResponseUser {
+  /**  */
+  id: string;
+  /**  */
+  email: string;
+  /**  */
+  name: string;
+  /**  */
+  role: string;
 }
 export interface OnUserLoggedInAuditResponse {
   /**  */

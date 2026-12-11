@@ -94,6 +94,7 @@ func Register(registry *generator.StepRegistry, in RegisterInput) {
 	registry.Register(generator.Step{Name: "SQL Schema", Requires: goSQL, Run: func() error { return in.Em.EmitSQLFromIR(in.IRSchema) }})
 	registry.Register(generator.Step{Name: "Conventions Doc", Requires: goOnly, Run: func() error { return in.Em.EmitConventionsDoc(in.IRSchema) }})
 	registry.Register(generator.Step{Name: "Infra Configs", Requires: goOnly, Run: func() error { return in.Em.EmitInfraConfigs() }})
+	registry.Register(generator.Step{Name: "Atlas Apply Script", SkipKey: "atlas-apply-script", Requires: goOnly, Run: func() error { return in.Em.EmitAtlasApplyScript() }})
 	registry.Register(generator.Step{Name: "SQLC Config", Requires: uses(compiler.CapabilityUsesSQLC), Run: func() error { return in.Em.EmitSQLCConfig() }})
 	registry.Register(generator.Step{Name: "Effect Middleware", Requires: goOnly, Run: func() error {
 		return in.Em.EmitEffectMiddleware(in.Ctx)
@@ -131,7 +132,7 @@ func Register(registry *generator.StepRegistry, in RegisterInput) {
 	registry.Register(generator.Step{Name: "Logging Middleware", Requires: goHTTP, Run: func() error { return in.Em.EmitLoggingMiddleware() }})
 	registry.Register(generator.Step{Name: "Errors", Requires: goOnly, Run: func() error { return in.Em.EmitErrorsFromIR(in.IRSchema) }})
 	registry.Register(generator.Step{Name: "Views", Requires: goOnly, Run: func() error { return in.Em.EmitViewsFromIR(in.IRSchema) }})
-	registry.Register(generator.Step{Name: "Contract Tests", Requires: goHTTP, Run: func() error {
+	registry.Register(generator.Step{Name: "Contract Tests", SkipKey: "contract-tests", Requires: goHTTP, Run: func() error {
 		if in.SkipContractTests {
 			return nil
 		}
@@ -166,7 +167,7 @@ func Register(registry *generator.StepRegistry, in RegisterInput) {
 	registry.Register(generator.Step{Name: "Port Mocks", Requires: goOnly, Run: func() error { return in.Em.EmitPortMocks() }})
 	registry.Register(generator.Step{Name: "Test Container", Requires: goOnly, Run: func() error { return in.Em.EmitTestContainerFromIR(in.Ctx, in.IRSchema, in.AuthDef, in.InfraValues) }})
 	registry.Register(generator.Step{Name: "Cached Services", Requires: goOnly, Run: func() error { return in.Em.EmitCachedServiceFromIR(in.IRSchema) }})
-	registry.Register(generator.Step{Name: "K8s Manifests", Requires: goOnly, Run: func() error { return in.Em.EmitK8sFromIR(in.IRSchema, in.IsMicroservice) }})
+	registry.Register(generator.Step{Name: "K8s Manifests", SkipKey: "k8s-manifests", Requires: goOnly, Run: func() error { return in.Em.EmitK8sFromIR(in.IRSchema, in.IsMicroservice) }})
 	registry.Register(generator.Step{Name: "Server Main", ArtifactKey: "go:server_main", Requires: goOnly, Run: func() error {
 		if in.IsMicroservice {
 			return in.Em.EmitMicroservicesFromIR(in.IRSchema, in.Ctx.WebSocketServices, in.AuthDef)

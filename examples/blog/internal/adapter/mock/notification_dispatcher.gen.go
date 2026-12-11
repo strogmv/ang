@@ -3,6 +3,7 @@ package mock
 
 import (
 	"context"
+	"sync"
 
 	"github.com/example/blog/internal/port"
 )
@@ -10,6 +11,11 @@ import (
 type MockNotificationDispatcher struct {
 	DispatchFunc  func(ctx context.Context, msg port.NotificationMessage) error
 	DispatchCalls []MockNotificationDispatcherDispatchCall
+
+	// callsMu guards every <Method>Calls slice: a call appends under it and
+	// <Method>CallsSnapshot reads under it. The slices stay exported so a
+	// single-goroutine test can still read them directly.
+	callsMu sync.Mutex
 }
 
 var _ port.NotificationDispatcher = (*MockNotificationDispatcher)(nil)
@@ -24,10 +30,20 @@ type MockNotificationDispatcherDispatchCall struct {
 }
 
 func (m *MockNotificationDispatcher) Dispatch(ctx context.Context, msg port.NotificationMessage) error {
+	m.callsMu.Lock()
 	m.DispatchCalls = append(m.DispatchCalls, MockNotificationDispatcherDispatchCall{Ctx: ctx, Msg: msg})
+	m.callsMu.Unlock()
 	if m.DispatchFunc != nil {
 		return m.DispatchFunc(ctx, msg)
 	}
 	var ret0 error
 	return ret0
+}
+
+// DispatchCallsSnapshot returns a copy of the recorded Dispatch calls,
+// safe to read while other goroutines still call the mock.
+func (m *MockNotificationDispatcher) DispatchCallsSnapshot() []MockNotificationDispatcherDispatchCall {
+	m.callsMu.Lock()
+	defer m.callsMu.Unlock()
+	return append([]MockNotificationDispatcherDispatchCall(nil), m.DispatchCalls...)
 }

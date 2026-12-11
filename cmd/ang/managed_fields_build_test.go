@@ -119,7 +119,6 @@ func TestMappingABodyOntoALoadedRowKeepsProtectedFields(t *testing.T) {
 	}
 	writeTestFile(t, filepath.Join(projectDir, "cue", "domain", "account.cue"), managedAccountCUE)
 	writeTestFile(t, filepath.Join(projectDir, "cue", "api", "accounts.cue"), managedAccountOpsCUE)
-	writeTestFile(t, filepath.Join(projectDir, "cue", "repo", "accounts.cue"), "package repo\n\nRepositories: Account: {finders: [{name: \"ListAccounts\", returns: \"many\"}]}\n")
 	if err := runBuild([]string{projectDir, "--mode=in_place", "--backend-dir=.", "--skip-go-verify", "--skip-frontend"}); err != nil {
 		t.Fatalf("build: %v", err)
 	}
@@ -140,5 +139,7 @@ func TestMappingABodyOntoALoadedRowKeepsProtectedFields(t *testing.T) {
 	}
 	writeTestFile(t, filepath.Join(projectDir, "internal", "pkg", "helpers", "assign_keeping_test.go"), assignKeepingTest)
 	runGoOffline(t, projectDir, "github.com/example/keepapp", "test", "-count=1", "-run", "TestAssignKeepingLeavesProtectedFields", "./internal/pkg/helpers/")
-	vetGeneratedPackagesOffline(t, projectDir, "github.com/example/keepapp", "./internal/service/")
+	// Account has no cue/repo entry: the operations reaching it give it its
+	// repository (backlog 72), so the whole project compiles.
+	vetGeneratedPackagesOffline(t, projectDir, "github.com/example/keepapp", "./...")
 }

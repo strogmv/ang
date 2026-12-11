@@ -109,7 +109,7 @@ export async function prefetchTags(
   const queryClient = new QueryClient();
   await Promise.all([
     queryClient.prefetchQuery({
-      queryKey: queryKeys.endpoint.Blog.ListTags(listFilters ?? {} as Types.ListTagsRequest),
+      queryKey: queryKeys.endpoint.Blog.ListTags(listFilters ?? {}),
       queryFn: () => fetchTagsList(listFilters),
     }),
   ]);
