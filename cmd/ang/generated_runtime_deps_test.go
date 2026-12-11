@@ -7,6 +7,7 @@ package main
 // compiles, it never skips for a module the cache happens to lack (backlog 74).
 // A template that imports a new package adds it here.
 import (
+	_ "github.com/alicebob/miniredis/v2"
 	_ "github.com/go-chi/chi/v5"
 	_ "github.com/go-chi/chi/v5/middleware"
 	_ "github.com/go-chi/cors"
