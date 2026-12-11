@@ -163,7 +163,7 @@ func TestPaintedLevelPages(t *testing.T) {
 }
 
 // BC7 picture pages: one zstd frame stating the DDS size of a page (148-byte header + every mipmap in 4 x 4 blocks;
-// Godot 4.7.2 writes 349 700 bytes for a 512 px page).
+// Godot 4.7.2 and 4.8 both write 349 700 bytes for a 512 px page; the mipmap pixels differ between them, the size does not).
 func TestPaintedLevelPagesBC7(t *testing.T) {
 	if got := bc7Bytes(512); got != 349552 {
 		t.Fatalf("bc7Bytes(512) = %d, Godot's BPTC with mipmaps is 349552", got)
