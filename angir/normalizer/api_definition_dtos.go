@@ -61,8 +61,13 @@ func (n *Normalizer) ExtractAPIDefinitionDTOs(api cue.Value, services []Service,
 		if !ok {
 			continue // not an api definition: the IR check reports the unknown type
 		}
-		ent, err := n.parseEntity(name, def)
+		ent, err := n.parseOperationType(name, def)
 		if err != nil {
+			return nil, err
+		}
+		// #X: domain.#Y & {…} — the domain package is stubbed here as for
+		// an operation's whole output (backlog 58).
+		if ent, err = withDomainFields(ent, def, entities, "#"+name, "definition"); err != nil {
 			return nil, err
 		}
 		if err := rejectNullableFields(ent); err != nil {
@@ -75,6 +80,18 @@ func (n *Normalizer) ExtractAPIDefinitionDTOs(api cue.Value, services []Service,
 		ent.Metadata["api_definition"] = true
 		known[name] = true
 		added = append(added, ent)
+		// Its nested types — list items ([]CardLinesItem), object shapes
+		// (CardMeta), map values — are entities too: the domain package and
+		// the SDK declare a DTO's types from the entity list only, and left
+		// list items undeclared and objects any (backlog 89).
+		for _, nested := range CollectNestedTypes(ent.Fields) {
+			if known[nested.Name] {
+				continue
+			}
+			known[nested.Name] = true
+			nested.Metadata = map[string]any{"dto": true, "api_definition": true}
+			added = append(added, nested)
+		}
 		note(ent.Fields)
 	}
 	sort.Slice(added, func(i, j int) bool { return added[i].Name < added[j].Name })

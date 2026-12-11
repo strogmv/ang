@@ -1,8 +1,6 @@
 package flowsem
 
 import (
-	"fmt"
-	"go/ast"
 	"go/parser"
 	"go/token"
 	"math"
@@ -12,6 +10,7 @@ import (
 	"unicode"
 
 	sharedeffects "github.com/strogmv/ang/angir/effects"
+	"github.com/strogmv/ang/angir/flowexpr"
 )
 
 type Step struct {
@@ -88,7 +87,7 @@ type validateState struct {
 func newValidateState() *validateState {
 	return &validateState{
 		tags: map[sharedeffects.SafetyTag]bool{},
-		vars: cloneValidateVars(validateKnownRoots),
+		vars: map[string]struct{}{},
 	}
 }
 
@@ -227,19 +226,8 @@ func ValidateWithOptions(steps []Step, opts ValidateOptions) []Issue {
 				}
 			}
 
-			for _, ref := range stepReferenceExprs(step, logos, hasLogos) {
-				for _, root := range exprRoots(ref.Expr) {
-					if isKnownRoot(root) {
-						continue
-					}
-					if current.HasVar(root) {
-						continue
-					}
-					if _, ok := ref.LocalScope[root]; ok {
-						continue
-					}
-					out = append(out, issue(step, i+1, "UNDECLARED_FLOW_VAR", "undefined flow variable '"+root+"' in "+step.Action+" arg '"+ref.ArgName+"'", "Declare '"+root+"' in the same scope before usage, or move this step inside the branch where '"+root+"' is declared."))
-				}
+			for _, u := range flowexpr.UndeclaredNames(step.Action, step.Args, current.HasVar) {
+				out = append(out, issue(step, i+1, "UNDECLARED_FLOW_VAR", "undefined flow variable '"+u.Name+"' in "+step.Action+" arg '"+u.Arg+"'", "Declare '"+u.Name+"' in the same scope before usage, or move this step inside the branch where '"+u.Name+"' is declared."))
 			}
 
 			if hasLogos {
@@ -353,89 +341,6 @@ func validateEventStep(step Step, idx int, eventsByName map[string]EventDef) []I
 	return out
 }
 
-type refExpr struct {
-	ArgName    string
-	Expr       string
-	LocalScope map[string]struct{}
-}
-
-func stepReferenceExprs(step Step, logos sharedeffects.ActionLogos, hasLogos bool) []refExpr {
-	var out []refExpr
-	seen := map[string]struct{}{}
-	add := func(argName, expr string, local map[string]struct{}) {
-		expr = strings.TrimSpace(expr)
-		if expr == "" {
-			return
-		}
-		key := argName + "\x00" + expr
-		if _, ok := seen[key]; ok {
-			return
-		}
-		seen[key] = struct{}{}
-		out = append(out, refExpr{ArgName: argName, Expr: expr, LocalScope: local})
-	}
-	addArg := func(argName string) {
-		for _, expr := range argExpressions(step.Args[argName]) {
-			add(argName, expr, nil)
-		}
-	}
-	addMapValues := func(argName string) {
-		for _, expr := range stringMapExpressions(step.Args[argName]) {
-			add(argName, expr, nil)
-		}
-	}
-	for _, argName := range logos.RequiresVars {
-		switch argName {
-		case "args", "parts", "from":
-			for _, expr := range argExpressions(step.Args[argName]) {
-				add(argName, expr, nil)
-			}
-		case "headers", "query", "payloadMap":
-			addMapValues(argName)
-		default:
-			addArg(argName)
-		}
-	}
-	if step.Action == "flow.Call" {
-		switch raw := step.Args["args"].(type) {
-		case map[string]string:
-			for _, expr := range raw {
-				add("args", expr, nil)
-			}
-		case map[string]any:
-			for _, anyExpr := range raw {
-				add("args", strings.TrimSpace(toStringValue(anyExpr)), nil)
-			}
-		}
-	}
-	if step.Action == "list.Filter" {
-		local := map[string]struct{}{}
-		if as, _ := step.Args["as"].(string); isSimpleIdent(strings.TrimSpace(as)) {
-			local[strings.TrimSpace(as)] = struct{}{}
-		}
-		if v, _ := step.Args["condition"].(string); v != "" {
-			add("condition", v, local)
-		}
-	}
-	if !hasLogos {
-		for _, argName := range []string{"input", "from", "value", "to", "key", "data", "url", "path", "payload", "token", "claims",
-			"subject", "messageID", "reason", "signature", "secret", "actor", "company", "user", "companyID",
-			"target", "resource", "operation", "tenant", "attrs", "context", "timeout", "ttl", "deadline",
-			"event", "body", "match", "id", "prefix", "a", "b", "name", "tier", "window", "tokens", "strategy"} {
-			addArg(argName)
-		}
-		for _, argName := range []string{"args", "parts", "from"} {
-			for _, expr := range argExpressions(step.Args[argName]) {
-				add(argName, expr, nil)
-			}
-		}
-		for _, argName := range []string{"headers", "query", "payloadMap"} {
-			addMapValues(argName)
-		}
-	}
-	return out
-}
-
 func stepDeclaredVars(step Step, logos sharedeffects.ActionLogos, hasLogos bool, spec Spec, hasSpec bool) []string {
 	declared := map[string]struct{}{}
 	add := func(raw string) {
@@ -499,173 +404,12 @@ func stepDeclaredVars(step Step, logos sharedeffects.ActionLogos, hasLogos bool,
 	return out
 }
 
-func argExpressions(raw any) []string {
-	switch v := raw.(type) {
-	case string:
-		s := strings.TrimSpace(v)
-		if s == "" {
-			return nil
-		}
-		return []string{s}
-	case []string:
-		out := make([]string, 0, len(v))
-		for _, s := range v {
-			s = strings.TrimSpace(s)
-			if s != "" {
-				out = append(out, s)
-			}
-		}
-		return out
-	case []any:
-		out := make([]string, 0, len(v))
-		for _, item := range v {
-			s := strings.TrimSpace(toStringValue(item))
-			if s != "" {
-				out = append(out, s)
-			}
-		}
-		return out
-	default:
-		return nil
-	}
-}
-
-func stringMapExpressions(raw any) []string {
-	switch v := raw.(type) {
-	case map[string]string:
-		out := make([]string, 0, len(v))
-		for _, expr := range v {
-			expr = strings.TrimSpace(expr)
-			if expr != "" {
-				out = append(out, expr)
-			}
-		}
-		return out
-	case map[string]any:
-		out := make([]string, 0, len(v))
-		for _, anyExpr := range v {
-			expr := strings.TrimSpace(toStringValue(anyExpr))
-			if expr != "" {
-				out = append(out, expr)
-			}
-		}
-		return out
-	default:
-		return nil
-	}
-}
-
 func cloneValidateVars(src map[string]struct{}) map[string]struct{} {
 	dst := make(map[string]struct{}, len(src))
 	for k := range src {
 		dst[k] = struct{}{}
 	}
 	return dst
-}
-
-func buildValidateKnownRoots() map[string]struct{} {
-	base := []string{
-		"req", "resp", "ctx", "s", "tx", "err",
-		"domain", "port", "errors", "http",
-		"time", "uuid", "fmt", "strings", "strconv", "math",
-		"json", "rand", "crypto", "hex", "base64",
-		"sql", "os", "url", "regexp", "sort", "slices", "maps", "bytes", "io", "filepath",
-		"true", "false", "nil",
-		"len", "cap", "append", "copy", "delete", "new", "make", "clear",
-		"complex", "real", "imag", "close", "panic", "recover", "min", "max",
-		"string", "bool", "int", "int8", "int16", "int32", "int64",
-		"uint", "uint8", "uint16", "uint32", "uint64",
-		"float32", "float64", "byte", "rune", "error", "any",
-	}
-	out := make(map[string]struct{}, len(base))
-	for _, v := range base {
-		out[v] = struct{}{}
-	}
-	return out
-}
-
-var validateKnownRoots = buildValidateKnownRoots()
-
-func exprRoots(expr string) []string {
-	parsed, err := parser.ParseExpr(strings.TrimSpace(expr))
-	if err != nil {
-		return nil
-	}
-	roots := make(map[string]struct{})
-	var stack []ast.Node
-	ast.Inspect(parsed, func(n ast.Node) bool {
-		if n == nil {
-			if len(stack) > 0 {
-				stack = stack[:len(stack)-1]
-			}
-			return true
-		}
-		var parent ast.Node
-		if len(stack) > 0 {
-			parent = stack[len(stack)-1]
-		}
-		stack = append(stack, n)
-		id, ok := n.(*ast.Ident)
-		if !ok {
-			return true
-		}
-		name := strings.TrimSpace(id.Name)
-		if name == "" || name == "_" {
-			return true
-		}
-		if parent != nil {
-			switch p := parent.(type) {
-			case *ast.CallExpr:
-				// helper(…), len(…): a function, not a flow variable; an
-				// undefined one fails go build with its name.
-				if p.Fun == id {
-					return true
-				}
-			case *ast.SelectorExpr:
-				if p.Sel == id {
-					return true
-				}
-				// pkg.Func(…) of a package the generated file imports
-				// (utf8.RuneCountInString): the root of a call of an exported
-				// name that nothing else in the expression uses as a value.
-				if p.X == id && len(stack) >= 3 && ast.IsExported(p.Sel.Name) {
-					if call, isCall := stack[len(stack)-3].(*ast.CallExpr); isCall && call.Fun == p {
-						return true
-					}
-				}
-			case *ast.KeyValueExpr:
-				if p.Key == id {
-					return true
-				}
-			case *ast.Field:
-				if p.Names != nil {
-					return true
-				}
-			case *ast.ImportSpec:
-				return true
-			}
-		}
-		roots[name] = struct{}{}
-		return true
-	})
-	out := make([]string, 0, len(roots))
-	for name := range roots {
-		out = append(out, name)
-	}
-	sort.Strings(out)
-	return out
-}
-
-func isKnownRoot(name string) bool {
-	if name == "" {
-		return true
-	}
-	r, _ := utf8FirstRune(name)
-	if unicode.IsUpper(r) {
-		return true
-	}
-	_, ok := validateKnownRoots[name]
-	return ok
 }
 
 func isSimpleIdent(s string) bool {
@@ -698,22 +442,6 @@ func isDeclareArg(v any) bool {
 		return s == "true" || s == "1" || s == "yes"
 	default:
 		return false
-	}
-}
-
-func utf8FirstRune(s string) (rune, int) {
-	for _, r := range s {
-		return r, len(string(r))
-	}
-	return rune(0), 0
-}
-
-func toStringValue(v any) string {
-	switch x := v.(type) {
-	case string:
-		return x
-	default:
-		return fmt.Sprint(v)
 	}
 }
 
@@ -968,119 +696,13 @@ func validateMappingAssignValue(step Step) *Issue {
 	}
 }
 
+// isSafeMappingAssignValue is flowexpr.Safe, the rule of the normalizer's
+// mapping.Assign check (MAPPING_ASSIGN_UNSAFE_EXPR) and of every other
+// expression a step holds.
 func isSafeMappingAssignValue(value string) bool {
-	value = strings.TrimSpace(value)
-	if value == "" {
+	if strings.TrimSpace(value) == "" {
 		return true
 	}
-	switch value {
-	case "uuid.NewString()", "time.Now().UTC()", "time.Now().UTC().Format(time.RFC3339)":
-		return true
-	}
-	expr, err := parser.ParseExpr(value)
-	if err != nil {
-		return false
-	}
-	return isSafeAssignExpr(expr)
-}
-
-// isSafeAssignExpr accepts what the normalizer already accepts for call
-// arguments and payloadMap values: refs, literals, composite literals built from
-// them (port.ReleaseTenderStockRequest{AwardID: award.ID}, time.Time{}), and
-// comparisons and boolean logic over them (a || b). Calls and other imperative
-// Go still count as raw code.
-func isSafeAssignExpr(expr ast.Expr) bool {
-	switch x := expr.(type) {
-	case *ast.ParenExpr:
-		return isSafeAssignExpr(x.X)
-	case *ast.CompositeLit:
-		if x.Type == nil || !isDotPathOrIdentExpr(x.Type) {
-			return false
-		}
-		for _, elt := range x.Elts {
-			value := elt
-			if kv, ok := elt.(*ast.KeyValueExpr); ok {
-				if _, ok := kv.Key.(*ast.Ident); !ok {
-					return false
-				}
-				value = kv.Value
-			}
-			if !isSafeAssignExpr(value) {
-				return false
-			}
-		}
-		return true
-	case *ast.UnaryExpr:
-		return (x.Op == token.NOT || x.Op == token.SUB || x.Op == token.AND) && isSafeAssignExpr(x.X)
-	case *ast.BinaryExpr:
-		switch x.Op {
-		case token.LAND, token.LOR, token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
-			return isSafeAssignExpr(x.X) && isSafeAssignExpr(x.Y)
-		}
-		return false
-	}
-	return isDotPathOrIdentExpr(expr) || isLiteralExpr(expr)
-}
-
-func isDotPathOrIdentExpr(expr ast.Expr) bool {
-	switch x := expr.(type) {
-	case *ast.ParenExpr:
-		return isDotPathOrIdentExpr(x.X)
-	case *ast.Ident:
-		return strings.TrimSpace(x.Name) != ""
-	case *ast.SelectorExpr:
-		return isDotPathOrIdentExpr(x.X) && x.Sel != nil && strings.TrimSpace(x.Sel.Name) != ""
-	case *ast.IndexExpr:
-		return isDotPathOrIdentExpr(x.X) && isSafeDotPathIndex(x.Index)
-	case *ast.IndexListExpr:
-		if !isDotPathOrIdentExpr(x.X) || len(x.Indices) == 0 {
-			return false
-		}
-		for _, idx := range x.Indices {
-			if !isSafeDotPathIndex(idx) {
-				return false
-			}
-		}
-		return true
-	default:
-		return false
-	}
-}
-
-func isSafeDotPathIndex(expr ast.Expr) bool {
-	switch x := expr.(type) {
-	case *ast.ParenExpr:
-		return isSafeDotPathIndex(x.X)
-	case *ast.BasicLit:
-		return x.Kind == token.INT || x.Kind == token.STRING || x.Kind == token.CHAR
-	case *ast.Ident:
-		return strings.TrimSpace(x.Name) != ""
-	case *ast.SelectorExpr:
-		return isDotPathOrIdentExpr(x)
-	default:
-		return false
-	}
-}
-
-func isLiteralExpr(expr ast.Expr) bool {
-	switch x := expr.(type) {
-	case *ast.ParenExpr:
-		return isLiteralExpr(x.X)
-	case *ast.BasicLit:
-		switch x.Kind {
-		case token.STRING, token.INT, token.FLOAT, token.CHAR:
-			return true
-		default:
-			return false
-		}
-	case *ast.Ident:
-		switch strings.TrimSpace(x.Name) {
-		case "true", "false", "nil":
-			return true
-		default:
-			return false
-		}
-	default:
-		return false
-	}
+	safe, _ := flowexpr.SafeSource(value)
+	return safe
 }

@@ -1,6 +1,10 @@
 package effects
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/strogmv/ang/angir/flowexpr"
+)
 
 type EffectKind string
 
@@ -319,181 +323,9 @@ func LookupLogos(action string) (ActionLogos, bool) {
 
 func enrichLogos(action string, logos ActionLogos) ActionLogos {
 	if len(logos.RequiresVars) == 0 {
-		logos.RequiresVars = requiredVarArgs(action)
+		logos.RequiresVars = flowexpr.RefArgs(action)
 	}
 	return logos
-}
-
-func requiredVarArgs(action string) []string {
-	switch action {
-	case "repo.Find", "repo.Get", "repo.GetForUpdate", "repo.Save", "repo.Delete", "repo.List",
-		"db.Get", "db.List", "db.Insert", "db.Update", "db.Delete", "db.Lock", "db.SelectForUpdate":
-		return []string{"input"}
-	case "repo.Query", "db.Query":
-		return []string{"input", "args"}
-	case "repo.Upsert", "db.Upsert":
-		return []string{"input"}
-	case "mapping.Assign":
-		return []string{"value"}
-	case "mapping.Map":
-		return []string{"input", "from"}
-	case "logic.Check", "flow.If", "flow.While":
-		return []string{"condition"}
-	case "logic.Call", "service.Call":
-		return []string{"args"}
-	case "flow.Call":
-		return []string{"args"}
-	case "flow.Switch":
-		return []string{"value"}
-	case "flow.For":
-		return []string{"each"}
-	case "list.Append":
-		return []string{"item"}
-	case "list.Filter":
-		return []string{"from", "condition"}
-	case "list.Paginate":
-		return []string{"input", "offset", "limit"}
-	case "list.Sort":
-		return []string{"items"}
-	case "list.Enrich":
-		return []string{"items", "lookupInput"}
-	case "math.Expr":
-		return []string{"expr"}
-	case "time.Parse":
-		return []string{"value", "input"}
-	case "str.Normalize", "str.StripMarkdown":
-		return []string{"input"}
-	case "str.Format":
-		return []string{"template", "args"}
-	case "str.Concat":
-		return []string{"parts"}
-	case "enum.Validate":
-		return []string{"value"}
-	case "auth.RequireRole":
-		return []string{"userID", "companyID"}
-	case "auth.CheckRole", "rbac.CheckPermission":
-		return []string{"user"}
-	case "audit.Log":
-		return []string{"actor", "company", "event"}
-	case "entity.PatchNonZero", "entity.PatchValidated":
-		return []string{"target", "from"}
-	case "field.CopyNonEmpty":
-		return []string{"from", "to"}
-	case "cache.Get", "cache.Del", "storage.GetURL", "storage.Delete", "storage.List":
-		return []string{"key", "prefix"}
-	case "cache.Set":
-		return []string{"key", "value"}
-	case "storage.Upload":
-		return []string{"data", "input", "key"}
-	case "storage.Download":
-		return []string{"key"}
-	case "jwt.Sign":
-		return []string{"claims", "secret"}
-	case "jwt.Verify":
-		return []string{"token", "secret"}
-	case "crypto.Hash":
-		return []string{"input"}
-	case "event.Wait", "event.Match":
-		return []string{"timeout", "match", "event"}
-	case "event.Publish", "event.Outbox", "event.Broadcast":
-		return []string{"payload", "payloadMap"}
-	case "notification.Dispatch", "notify.Dispatch":
-		return []string{"userID", "entityID", "payload"}
-	case "notify.Send", "notify.Email":
-		return []string{"to", "template", "text", "subject", "html", "data"}
-	case "approval.Request":
-		return []string{"approvalKey", "title", "requestedBy", "approvers", "policy", "payload", "description", "deadline", "ttl"}
-	case "approval.Wait":
-		return []string{"approvalId", "timeout"}
-	case "approval.Decide":
-		return []string{"approvalId", "decision", "actor", "reason"}
-	case "policy.Check":
-		return []string{"user", "companyID", "status", "code", "throw"}
-	case "policy.Evaluate", "policy.Require", "policy.Decide":
-		return []string{"policyKey", "subject", "resource", "operation", "tenant", "attrs", "context", "status", "code", "throw"}
-	case "exec.Run", "exec.Stream":
-		return []string{"cmd", "stdin", "timeout", "args"}
-	case "fs.WriteFile":
-		return []string{"path", "data"}
-	case "fs.ReadFile", "fs.Remove", "archive.ZipDir":
-		return []string{"path"}
-	case "http.Call", "http.Request", "http.SOAP", "http.RetryPolicy":
-		return []string{"url", "body", "timeout", "auth", "headers", "query"}
-	case "http.Paginate":
-		return []string{"url", "body", "timeout", "cursor", "next", "headers", "query"}
-	case "queue.Enqueue", "dlq.Publish":
-		return []string{"subject", "payload", "reason", "timeout"}
-	case "queue.Dequeue":
-		return []string{"subject", "timeout"}
-	case "queue.Ack", "queue.Nack":
-		return []string{"subject", "messageID", "reason"}
-	case "webhook.Send":
-		return []string{"url", "payload", "event"}
-	case "webhook.VerifySignature":
-		return []string{"payload", "signature", "secret"}
-	case "webhook.Ack":
-		return []string{"body"}
-	case "state.Get":
-		return []string{"key", "default"}
-	case "state.Set":
-		return []string{"key", "value", "ttl"}
-	case "state.Delete":
-		return []string{"key"}
-	case "idem.DeriveKey", "idempotency.DeriveKey":
-		return []string{"from", "prefix"}
-	case "idem.Check", "idempotency.Check", "idem.SaveResult", "idempotency.SaveResult":
-		return []string{"key", "ttl"}
-	case "dedupe.Once":
-		return []string{"key", "ttl"}
-	case "ratelimit.Check", "ratelimit.Limit":
-		return []string{"key", "throw"}
-	case "quota.Check":
-		return []string{"key", "throw"}
-	case "budget.Check":
-		return []string{"key", "throw"}
-	case "budget.Consume":
-		return []string{"key", "tokens", "ttl"}
-	case "profile.Require":
-		return []string{"key", "tier", "throw"}
-	case "context.Trim":
-		return []string{"input", "strategy"}
-	case "openai.Chat":
-		return []string{"system", "system_context", "user_message", "history", "model", "budget", "prompt_cache_key"}
-	case "openai.Stream", "claude.Chat":
-		return []string{"system", "system_context", "user_message", "history", "model"}
-	case "concurrency.Limit", "concurrency.Run":
-		return []string{"key", "throw"}
-	case "circuit.Check", "circuit.RecordSuccess", "circuit.RecordFailure", "circuit.Breaker":
-		return []string{"name", "throw", "openTTL"}
-	case "bulkhead.Acquire", "bulkhead.Run":
-		return []string{"name", "throw"}
-	case "time.Format":
-		return []string{"input", "format"}
-	case "math.Op", "num.Add", "num.Sub", "num.Mul", "num.Div":
-		return []string{"a", "b", "value"}
-	case "jsonpath.Get", "jsonpath.Set":
-		return []string{"input", "path", "value"}
-	case "cast.ToString", "json.Parse", "json.Marshal", "regex.Match", "regex.Replace",
-		"base64.Encode", "base64.Decode", "url.Parse", "url.Build", "query.Encode", "query.Decode",
-		"hash.Sum", "hash.HMAC", "oauth2.Token", "oauth2.Refresh",
-		"crypto.Encrypt", "crypto.Decrypt", "secret.Get", "config.Get", "model.Resolve":
-		return []string{"input", "key", "path", "url", "value", "pattern", "replacement", "secret"}
-	case "map.Build":
-		return []string{"from", "key", "value"}
-	default:
-		return commonReferenceArgs(action)
-	}
-}
-
-func commonReferenceArgs(action string) []string {
-	if action == "" {
-		return nil
-	}
-	return []string{"input", "from", "value", "to", "key", "data", "url", "path", "payload", "token", "claims",
-		"subject", "messageID", "reason", "signature", "secret", "actor", "company", "user", "companyID",
-		"target", "resource", "operation", "tenant", "attrs", "context", "timeout", "ttl", "deadline",
-		"event", "body", "match", "id", "prefix", "a", "b", "name", "tier", "window", "tokens", "strategy",
-		"args", "parts", "headers", "query", "payloadMap"}
 }
 
 func inferByPrefix(action string) (ActionLogos, bool) {

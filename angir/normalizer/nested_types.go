@@ -75,7 +75,8 @@ func CollectGoNestedTypes(fields []Field) []Entity {
 // nestedTypeOwner is the prefix of the type names made for fields of owner.
 type nestedTypeOwner struct {
 	name string
-	// dto is true for operation input/output (…Request, …Response). Only
+	// dto is true for operation types (input, output, a cue/api definition
+	// used as a field type) and entities named …Request/…Response. Only
 	// those get inline object and map types: domain entities, events and
 	// config keep their storage types and only reject what they cannot hold.
 	dto bool
@@ -154,7 +155,7 @@ func (n *Normalizer) typeNestedList(owner nestedTypeOwner, label string, val cue
 		// A list of a named definition (#Entity, domain.X) is typed by detectType.
 		return nil
 	}
-	itemFields, err := n.parseInlineFields(nestedTypeOwner{name: itemName, dto: owner.dto, inlineRefs: owner.inlineRefs}, elem)
+	itemFields, err := n.inlineFields(nestedTypeOwner{name: itemName, dto: owner.dto, inlineRefs: owner.inlineRefs}, elem)
 	if err != nil {
 		return err
 	}
@@ -175,7 +176,7 @@ func (n *Normalizer) typeNestedObject(owner nestedTypeOwner, label string, val c
 		return nil
 	}
 	typeName := owner.name + exportName(label)
-	fields, err := n.parseInlineFields(nestedTypeOwner{name: typeName, dto: owner.dto, inlineRefs: owner.inlineRefs}, val)
+	fields, err := n.inlineFields(nestedTypeOwner{name: typeName, dto: owner.dto, inlineRefs: owner.inlineRefs}, val)
 	if err != nil {
 		return err
 	}
@@ -187,8 +188,10 @@ func (n *Normalizer) typeNestedObject(owner nestedTypeOwner, label string, val c
 	}
 	// No named fields: a map ([string]: T) or an open object ({...}).
 	elem := val.LookupPath(cue.MakePath(cue.AnyString))
-	if !elem.Exists() || isTopValue(elem) {
-		// {...}: an open object of anything stays loose everywhere.
+	if !elem.Exists() || (isTopValue(elem) && domainReferenceType(elem) == "") {
+		// {...}: an open object of anything stays loose everywhere. A
+		// [string]: domain.#X is top too (the domain package is stubbed
+		// while cue/api is read) and is typed by mapValueType.
 		return nil
 	}
 	goType, named, namedFields, err := n.mapValueType(owner, typeName+"Value", label, elem)
@@ -203,10 +206,25 @@ func (n *Normalizer) typeNestedObject(owner nestedTypeOwner, label string, val c
 	return nil
 }
 
+// inlineFields reads the fields of an inline object of an operation type: a
+// field's value, a list item, a map value. One written `domain.#X & {…}`
+// starts with the fields of domain entity X (withDomainEntityFields).
+func (n *Normalizer) inlineFields(owner nestedTypeOwner, v cue.Value) ([]Field, error) {
+	fields, err := n.parseInlineFields(owner, v)
+	if err != nil || !owner.dto {
+		return fields, err
+	}
+	return n.withDomainEntityFields(v, fields)
+}
+
 // mapValueType types the value of a map: a scalar, a list, an object (named
 // name) or another map. The chain ends in at most one named type, returned
 // with its fields.
 func (n *Normalizer) mapValueType(owner nestedTypeOwner, name, label string, v cue.Value) (string, string, []Field, error) {
+	// domain.#X or [...domain.#X], read from the source: the value is top.
+	if goType := domainReferenceType(v); goType != "" {
+		return goType, "", nil, nil
+	}
 	switch v.IncompleteKind() {
 	case cue.StringKind:
 		return "string", "", nil, nil
@@ -223,7 +241,7 @@ func (n *Normalizer) mapValueType(owner nestedTypeOwner, name, label string, v c
 		}
 		if elem.IncompleteKind() == cue.StructKind && !hasOnlyPattern(elem) {
 			itemName := name + "Item"
-			fields, err := n.parseInlineFields(nestedTypeOwner{name: itemName, dto: owner.dto, inlineRefs: true}, elem)
+			fields, err := n.inlineFields(nestedTypeOwner{name: itemName, dto: owner.dto, inlineRefs: true}, elem)
 			if err != nil {
 				return "", "", nil, err
 			}
@@ -236,7 +254,7 @@ func (n *Normalizer) mapValueType(owner nestedTypeOwner, name, label string, v c
 			inner, named, fields, err := n.mapValueType(owner, name+"Value", label, v.LookupPath(cue.MakePath(cue.AnyString)))
 			return "map[string]" + inner, named, fields, err
 		}
-		fields, err := n.parseInlineFields(nestedTypeOwner{name: name, dto: owner.dto, inlineRefs: true}, v)
+		fields, err := n.inlineFields(nestedTypeOwner{name: name, dto: owner.dto, inlineRefs: true}, v)
 		if err != nil {
 			return "", "", nil, err
 		}

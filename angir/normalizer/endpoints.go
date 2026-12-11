@@ -236,7 +236,7 @@ func (n *Normalizer) ExtractEndpoints(val cue.Value) ([]Endpoint, error) {
 				outVal = opInfo.value.LookupPath(cue.ParsePath("out"))
 			}
 			if outVal.Exists() {
-				ent, err := n.parseEntity(epName+"Response", outVal)
+				ent, err := n.parseOperationType(epName+"Response", outVal)
 				if err == nil {
 					isList := false
 					for _, f := range ent.Fields {

@@ -5,11 +5,10 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"sort"
 	"strings"
 
+	"github.com/strogmv/ang/angir/flowexpr"
 	"github.com/strogmv/ang/angir/normalizer"
-	"github.com/strogmv/ang/compiler/rawgo"
 )
 
 type Issue struct {
@@ -1069,98 +1068,18 @@ func (c checker) inferExpression(source string, method normalizer.Method, env ma
 	return c.inferAST(expr, method, env)
 }
 
+// checkExpressionVariables reports the roots of expression (flowexpr.Roots)
+// that are neither in env nor known (flowexpr.KnownRoot): the normalizer and
+// flowsem apply the same two to their scopes.
 func (c checker) checkExpressionVariables(step StepMeta, label string, expression Expression, env map[string]TypeRef) []Issue {
-	expressionAST, err := parser.ParseExpr(strings.TrimSpace(expression.Source))
-	if err != nil {
-		return nil
-	}
-	unknown := map[string]struct{}{}
-	var inspect func(ast.Node)
-	inspect = func(node ast.Node) {
-		ast.Inspect(node, func(current ast.Node) bool {
-			switch typed := current.(type) {
-			case *ast.CallExpr:
-				if selector, ok := typed.Fun.(*ast.SelectorExpr); ok {
-					// pkg.Func(…) of a standard package the generated file
-					// imports (goimports) is no variable.
-					if root, isIdent := selector.X.(*ast.Ident); !isIdent || !standardPackageCall(root.Name, selector.Sel.Name, env) {
-						inspect(selector.X)
-					}
-				}
-				for _, argument := range typed.Args {
-					inspect(argument)
-				}
-				return false
-			case *ast.SelectorExpr:
-				if root := expressionRootIdentifier(typed); root != "" {
-					checkExpressionVariableRoot(root, env, unknown)
-				}
-				return false
-			case *ast.Ident:
-				checkExpressionVariableRoot(typed.Name, env, unknown)
-			}
-			return true
-		})
-	}
-	inspect(expressionAST)
-	if len(unknown) == 0 {
-		return nil
-	}
-	names := make([]string, 0, len(unknown))
-	for name := range unknown {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	issues := make([]Issue, 0, len(names))
-	for _, name := range names {
+	var issues []Issue
+	for _, name := range flowexpr.Roots(expression.Source) {
+		if _, declared := env[name]; declared || flowexpr.KnownRoot(name) {
+			continue
+		}
 		issues = append(issues, issue(step, "FLOW_VARIABLE_UNKNOWN", fmt.Sprintf("%s references undeclared variable %q", label, name)))
 	}
 	return issues
-}
-
-func expressionRootIdentifier(selector *ast.SelectorExpr) string {
-	var expression ast.Expr = selector
-	for {
-		next, ok := expression.(*ast.SelectorExpr)
-		if !ok {
-			break
-		}
-		expression = next.X
-	}
-	ident, _ := expression.(*ast.Ident)
-	if ident == nil {
-		return ""
-	}
-	return ident.Name
-}
-
-func checkExpressionVariableRoot(name string, env map[string]TypeRef, unknown map[string]struct{}) {
-	if _, ok := env[name]; ok || knownExpressionRoot(name) {
-		return
-	}
-	unknown[name] = struct{}{}
-}
-
-// standardPackageCall: name is no flow variable and names a standard package
-// that exports sel.
-func standardPackageCall(name, sel string, env map[string]TypeRef) bool {
-	if _, isVariable := env[name]; isVariable {
-		return false
-	}
-	return rawgo.StdlibExports(name, sel)
-}
-
-func knownExpressionRoot(name string) bool {
-	known := map[string]struct{}{
-		"nil": {}, "true": {}, "false": {}, "ctx": {}, "err": {}, "s": {},
-		"fmt": {}, "strings": {}, "time": {}, "math": {}, "json": {}, "http": {}, "errors": {}, "context": {}, "path": {}, "url": {}, "base64": {}, "regexp": {}, "crypto": {}, "sha256": {}, "hmac": {}, "os": {}, "io": {}, "bytes": {}, "slog": {}, "helpers": {}, "domain": {}, "port": {}, "uuid": {}, "strconv": {},
-		"string": {}, "any": {}, "int": {}, "int64": {}, "float64": {}, "bool": {},
-		"len": {}, "cap": {}, "make": {}, "append": {}, "copy": {}, "delete": {}, "new": {},
-	}
-	if _, ok := known[name]; ok {
-		return true
-	}
-	return len(name) > 0 && name[0] >= 'A' && name[0] <= 'Z'
 }
 
 func (c checker) inferAST(expr ast.Expr, method normalizer.Method, env map[string]TypeRef) TypeRef {

@@ -55,6 +55,34 @@ func withDomainFields(ent Entity, v cue.Value, entities []Entity, opName, side s
 	if name == "" {
 		return ent, nil
 	}
+	fields, ok := mergeDomainFields(name, ent.Fields, entities)
+	if !ok {
+		return ent, fmt.Errorf("%s of %s is domain.#%s, which cue/domain does not declare", side, opName, name)
+	}
+	ent.Fields = fields
+	return ent, nil
+}
+
+// withDomainEntityFields does for an inline object of an operation type — a
+// field's value, a list item, a map value written `domain.#X & {…}` — what
+// withDomainFields does for the whole input or output: the same stubbed
+// package left only the inline fields (backlog 58). A value that names no
+// domain definition keeps its fields.
+func (n *Normalizer) withDomainEntityFields(v cue.Value, inline []Field) ([]Field, error) {
+	name := domainWholeReference(v)
+	if name == "" {
+		return inline, nil
+	}
+	fields, ok := mergeDomainFields(name, inline, n.domainEntities)
+	if !ok {
+		return nil, fmt.Errorf("%s: domain.#%s is not declared in cue/domain", formatPos(v), name)
+	}
+	return fields, nil
+}
+
+// mergeDomainFields returns the fields of entity name not written inline,
+// then the inline ones; ok is false when entities have no such entity.
+func mergeDomainFields(name string, inline []Field, entities []Entity) ([]Field, bool) {
 	var source *Entity
 	for i := range entities {
 		if entities[i].Name == name {
@@ -63,18 +91,17 @@ func withDomainFields(ent Entity, v cue.Value, entities []Entity, opName, side s
 		}
 	}
 	if source == nil {
-		return ent, fmt.Errorf("%s of %s is domain.#%s, which cue/domain does not declare", side, opName, name)
+		return nil, false
 	}
-	inline := make(map[string]bool, len(ent.Fields))
-	for _, f := range ent.Fields {
-		inline[f.Name] = true
+	written := make(map[string]bool, len(inline))
+	for _, f := range inline {
+		written[f.Name] = true
 	}
-	fields := make([]Field, 0, len(source.Fields)+len(ent.Fields))
+	fields := make([]Field, 0, len(source.Fields)+len(inline))
 	for _, f := range source.Fields {
-		if !inline[f.Name] {
+		if !written[f.Name] {
 			fields = append(fields, f)
 		}
 	}
-	ent.Fields = append(fields, ent.Fields...)
-	return ent, nil
+	return append(fields, inline...), true
 }
