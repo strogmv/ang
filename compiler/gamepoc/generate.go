@@ -399,6 +399,8 @@ type Compiled struct {
 	CombatPace *CombatPace `json:"-"`
 	// Camera frame (camera_frame.go, 29.11): the zoom's range and distances, presentation only like the pace.
 	CameraFrame *CameraFrame `json:"-"`
+	// Moment cameras (moment_cameras.go, 11.12): perspective points of view for single moments, presentation only.
+	MomentCameras []MomentCamera `json:"-"`
 	// The input actions (godot_input.go, controls v1): every key and button the player presses, the client's InputMap;
 	// presentation only, never in the server's world.
 	InputActions *InputActions `json:"-"`
@@ -768,6 +770,9 @@ func readCompiled(project string) (Compiled, *normalizer.GRPCDef, error) {
 		return out, nil, err
 	}
 	if out.CameraFrame, err = readCameraFrame(world); err != nil {
+		return out, nil, err
+	}
+	if out.MomentCameras, err = readMomentCameras(world, out); err != nil {
 		return out, nil, err
 	}
 	if out.InputActions, err = readInputActions(world); err != nil {

@@ -203,6 +203,10 @@ func clientResource(c Compiled) ([]byte, error) {
 	if c.CameraFrame != nil {
 		view["camera_frame"] = c.CameraFrame
 	}
+	// Moment cameras (11.12): the perspective views of single moments; the server never reads them.
+	if len(c.MomentCameras) > 0 {
+		view["moment_cameras"] = clientMomentCameras(c)
+	}
 	// Combat look (moment 1 in Godot): how each blow is drawn; the server never reads it either.
 	if len(c.CombatLook) > 0 {
 		view["combat_look"] = c.CombatLook
