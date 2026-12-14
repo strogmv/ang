@@ -205,7 +205,9 @@ func clientResource(c Compiled) ([]byte, error) {
 	}
 	// Rally: the hub's formation table (rally.go), only in worlds that have it.
 	if c.Rally != nil {
-		view["rally"] = clientRally(c.Rally)
+		table := clientRally(c.Rally)
+		overlayRallyScene(table, &c)
+		view["rally"] = table
 	}
 	// Moment cameras (11.12): the perspective views of single moments; the server never reads them.
 	if len(c.MomentCameras) > 0 {

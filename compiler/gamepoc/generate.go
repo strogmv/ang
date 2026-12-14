@@ -401,6 +401,8 @@ type Compiled struct {
 	CameraFrame *CameraFrame `json:"-"`
 	// Rally (rally.go): the formation of the hub's rally, expanded and checked against the level, presentation only.
 	Rally *Rally `json:"-"`
+	// RallyScene (rally_scene.go): the cast, the cameras and the witness rules of the rally's conversation.
+	RallyScene *RallyScene `json:"-"`
 	// Moment cameras (moment_cameras.go, 11.12): perspective points of view for single moments, presentation only.
 	MomentCameras []MomentCamera `json:"-"`
 	// The input actions (godot_input.go, controls v1): every key and button the player presses, the client's InputMap;
@@ -1071,6 +1073,12 @@ func readCompiled(project string) (Compiled, *normalizer.GRPCDef, error) {
 	if out.Rally, err = readRally(world, out); err != nil {
 		return out, nil, err
 	}
+	if out.RallyScene, err = readRallyScene(world, &out); err != nil {
+		return out, nil, err
+	}
+	if err = ApplyRallyWitnesses(&out); err != nil {
+		return out, nil, err
+	}
 	if cards := world.LookupPath(cue.ParsePath("character_cards")); cards.Exists() {
 		var decoded map[string]CharacterCard
 		if err := cards.Decode(&decoded); err != nil {
@@ -1732,6 +1740,7 @@ func generatePOC(project string, legacyUnity bool) error {
 		"chip_hud_test.go.tmpl":                 filepath.Join(project, "internal/poc/chip_hud_generated_test.go"),
 		"visor.go.tmpl":                         filepath.Join(project, "internal/poc/visor.gen.go"),
 		"visor_test.go.tmpl":                    filepath.Join(project, "internal/poc/visor_generated_test.go"),
+		"rally_scene_test.go.tmpl":              filepath.Join(project, "internal/poc/rally_scene_generated_test.go"),
 		"painted_pieces.go.tmpl":                filepath.Join(project, "internal/poc/painted_pieces.gen.go"),
 		"level_builder.go.tmpl":                 filepath.Join(project, "internal/poc/level_builder.gen.go"),
 		"level_builder_main.go.tmpl":            filepath.Join(project, "cmd/level-builder/main.go"),

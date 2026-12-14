@@ -72,22 +72,24 @@ type MemoryTrade struct {
 
 // MemoryFact is one significant event of the hero's story, defined ahead like an item (doc 103 §1).
 type MemoryFact struct {
-	ReplaceArgs       bool                `json:"replace_args,omitempty"`
-	Visibility        string              `json:"visibility"`
-	Recorded          bool                `json:"recorded"`
-	MemoryDays        int                 `json:"memory_days"`
-	Args              map[string][]string `json:"args"`
-	KnownBy           []string            `json:"known_by"`
-	SightCells        int                 `json:"sight_cells"`
-	HearingCells      int                 `json:"hearing_cells"`
-	Rumour            bool                `json:"rumour"`
-	Journal           string              `json:"journal,omitempty"`
-	LegacyParticipant bool                `json:"legacy_participant,omitempty"`
-	RecordAccess      string              `json:"record_access,omitempty"`
-	Refutes           string              `json:"refutes,omitempty"`
-	Mention           string              `json:"mention,omitempty"`
-	ExternalWriters   []string            `json:"external_writers"`
-	ExternalReaders   []string            `json:"external_readers"`
+	ReplaceArgs bool                `json:"replace_args,omitempty"`
+	Visibility  string              `json:"visibility"`
+	Recorded    bool                `json:"recorded"`
+	MemoryDays  int                 `json:"memory_days"`
+	Args        map[string][]string `json:"args"`
+	KnownBy     []string            `json:"known_by"`
+	// RallyWitness names a rule of world.rally_scene ("ranks" or "post"): ANG adds the people it works out to KnownBy (rally_scene.go).
+	RallyWitness      string   `json:"rally_witness,omitempty"`
+	SightCells        int      `json:"sight_cells"`
+	HearingCells      int      `json:"hearing_cells"`
+	Rumour            bool     `json:"rumour"`
+	Journal           string   `json:"journal,omitempty"`
+	LegacyParticipant bool     `json:"legacy_participant,omitempty"`
+	RecordAccess      string   `json:"record_access,omitempty"`
+	Refutes           string   `json:"refutes,omitempty"`
+	Mention           string   `json:"mention,omitempty"`
+	ExternalWriters   []string `json:"external_writers"`
+	ExternalReaders   []string `json:"external_readers"`
 	OnTrade           *struct {
 		Seller string            `json:"seller"`
 		Args   map[string]string `json:"args"`
@@ -141,7 +143,9 @@ type KnownFactWhen struct {
 
 // When is a condition: every field set holds; Any — one of; Not — negation.
 type When struct {
-	TrainBerth   string          `json:"train_berth,omitempty"`
+	TrainBerth string `json:"train_berth,omitempty"`
+	// HelmetWorn: the hero wears a helmet with a visor (the visor command's own condition)
+	HelmetWorn   bool            `json:"helmet_worn,omitempty"`
 	DeckPhase    *storyDeckPhase `json:"deck_phase,omitempty"`
 	FileTrait    string          `json:"file_trait,omitempty"`
 	FileStrength string          `json:"file_strength,omitempty"`
@@ -249,6 +253,8 @@ type Do struct {
 		Item  string  `json:"item"`
 		Set   float64 `json:"set"`
 	} `json:"item_condition,omitempty"`
+	// Visor moves the hero's visor glass, "up" or "down" (the rally's choices); refused with no helmet on, as the V key is.
+	Visor string `json:"visor,omitempty"`
 }
 
 // Conversation is world.conversations[id] (#Conversation).
@@ -317,9 +323,11 @@ type ConvNode struct {
 	Stage         map[string]storyCell `json:"stage,omitempty"`
 	Do            []Do                 `json:"do,omitempty"`
 	AfterDecision bool                 `json:"after_decision,omitempty"`
-	Lines         []ConvLine           `json:"lines"`
-	Voices        []ConvVoice          `json:"voices"`
-	Options       []ConvOption         `json:"options"`
+	// Beat is what the scene around the talk does while the node is on (the rally: ranks, portrait, camera, HUD); checked by ApplyRallyWitnesses.
+	Beat    *ConvBeat    `json:"beat,omitempty"`
+	Lines   []ConvLine   `json:"lines"`
+	Voices  []ConvVoice  `json:"voices"`
+	Options []ConvOption `json:"options"`
 }
 type ConvVariant struct {
 	When When   `json:"when"`
@@ -551,7 +559,7 @@ func memoryPossible(w *When, facts, topics map[string]bool) (yes, no bool) {
 		add(b, a)
 	}
 	// Other world/skill/item conditions may be either true or false.
-	if w.Trust != nil || w.Skill != nil || w.Day != nil || w.Asked != "" || w.NotAsked != "" || w.Voiced != "" || w.Entry != "" || w.Interjected != nil || len(w.Speaker) > 0 || len(w.Caste) > 0 || w.Item != nil || w.World != "" || w.TrainBerth != "" || w.DeckPhase != nil || w.SeenBy != "" || w.NotSeenBy != "" {
+	if w.Trust != nil || w.Skill != nil || w.Day != nil || w.Asked != "" || w.NotAsked != "" || w.Voiced != "" || w.Entry != "" || w.Interjected != nil || len(w.Speaker) > 0 || len(w.Caste) > 0 || w.Item != nil || w.World != "" || w.TrainBerth != "" || w.HelmetWorn || w.DeckPhase != nil || w.SeenBy != "" || w.NotSeenBy != "" {
 		no = true
 	}
 	return
@@ -859,7 +867,7 @@ func (k *memoryChecker) do(where string, list []Do, s *convScope, writer string,
 	for i, d := range list {
 		at := fmt.Sprintf("%s.do[%d]", where, i)
 		n := 0
-		for _, set := range []bool{d.Fact != "", d.Topic != "", d.Learn != "", d.Trust != nil, d.GiveItem != nil, d.ItemCondition != nil, d.Quest != nil, d.Transfer != nil, d.RemovePlacement != "", d.PlacementCondition != nil, d.RevealNode != "", d.DeckRide != "", d.ResumeRoutine != "", d.RatingLoss > 0} {
+		for _, set := range []bool{d.Fact != "", d.Topic != "", d.Learn != "", d.Trust != nil, d.GiveItem != nil, d.ItemCondition != nil, d.Quest != nil, d.Transfer != nil, d.RemovePlacement != "", d.PlacementCondition != nil, d.RevealNode != "", d.DeckRide != "", d.ResumeRoutine != "", d.RatingLoss > 0, d.Visor != ""} {
 			if set {
 				n++
 			}
@@ -890,6 +898,10 @@ func (k *memoryChecker) do(where string, list []Do, s *convScope, writer string,
 			if s != nil {
 				k.writers[len(k.writers)-1].conv = s.conv
 				k.writers[len(k.writers)-1].node = s.node
+			}
+		case d.Visor != "":
+			if d.Visor != "up" && d.Visor != "down" || k.c.Visor == nil {
+				return fmt.Errorf("%s: visor is up or down, and the world needs a visor", at)
 			}
 		case d.Learn != "":
 			if !self || k.m.Facts[d.Learn] == nil {

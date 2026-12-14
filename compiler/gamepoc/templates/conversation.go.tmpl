@@ -127,6 +127,7 @@ type memKnows struct {
 
 type memWhen struct {
 	TrainBerth string `json:"train_berth,omitempty"`
+	HelmetWorn bool `json:"helmet_worn,omitempty"`
 	DeckPhase *storyDeckPhase `json:"deck_phase,omitempty"`
 	FileTrait string `json:"file_trait,omitempty"`
 	FileStrength string `json:"file_strength,omitempty"`
@@ -188,6 +189,8 @@ type memDo struct {
 	DeckRide string `json:"deck_ride,omitempty"`
 	DeckWith []string `json:"deck_with,omitempty"`
 	RatingLoss int64 `json:"rating_loss,omitempty"`
+	// Visor: the hero's glass goes "up" or "down" (the V key's command; refused with no helmet on)
+	Visor string `json:"visor,omitempty"`
 	Quest *storyQuestStep `json:"quest,omitempty"`
 	Transfer *storyTransfer `json:"transfer,omitempty"`
 	RemovePlacement string `json:"remove_placement,omitempty"`
@@ -270,9 +273,17 @@ type convNode struct {
 	Stage map[string]behavior.Cell `json:"stage"`
 	Do []memDo `json:"do,omitempty"`
 	AfterDecision bool `json:"after_decision,omitempty"`
+	// Beat: what the scene around the talk does while this node is on (the rally), sent to the client with the talk.
+	Beat    *convBeat    `json:"beat,omitempty"`
 	Lines   []convLine   `json:"lines"`
 	Voices  []convVoice  `json:"voices"`
 	Options []convOption `json:"options"`
+}
+type convBeat struct {
+	Ranks    string `json:"ranks"`
+	Portrait string `json:"portrait"`
+	Camera   string `json:"camera"`
+	Hud      string `json:"hud,omitempty"`
 }
 type convVariant struct {
 	When memWhen `json:"when"`
@@ -982,6 +993,9 @@ func (r *Runtime) memoryHolds(c talkCtx, w *memWhen) bool {
 	if w.TrainBerth != "" && !r.storyTrainStopped(c.level) {
 		return false
 	}
+	if w.HelmetWorn && !r.visorHelmetWorn() {
+		return false
+	}
 	if p := w.DeckPhase; p != nil && !memoryIn(p.Phases, r.state.LiftingDecks[p.Deck].Phase) {
 		return false
 	}
@@ -1042,6 +1056,10 @@ func (r *Runtime) memoryDo(c talkCtx, list []memDo) error {
 		switch {
 		case d.Fact != "":
 			r.memoryWrite(d.Fact, d.Args, c)
+		case d.Visor != "":
+			if err := r.visorCommand(d.Visor); err != nil {
+				return err
+			}
 		case d.Topic != "":
             r.memoryTopic(d.Topic)
         case d.Learn != "":
@@ -1865,6 +1883,9 @@ func (r *Runtime) appendConversation(msg *pb.PocGameState, locale string) {
 		}
 	}
 	v := &pb.PocConversation{Required: r.openingTalk(c), Kind: "talk", Id: fmt.Sprintf("%s#%d", key, t.Serial), Speaker: speaker, Text: text, Lines: r.dialogueLog(locale, t.dialogueSession)}
+	if n := d.Nodes[t.Node]; n != nil && n.Beat != nil {
+		v.Beat = &pb.PocConversationBeat{Ranks: n.Beat.Ranks, Portrait: n.Beat.Portrait, Camera: n.Beat.Camera, Hud: n.Beat.Hud}
+	}
 	if t.Until > 0 {
 		v.Kind, v.Leave = "reply", true
 	} else if t.Trade.On && t.Trade.Screen {
