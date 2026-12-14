@@ -380,6 +380,8 @@ type Compiled struct {
 	PlatformBeacons *PlatformBeacons `json:"-"`
 	// Foot contact (foot_contact.go): the client's step that keeps soles on the floor, presentation only.
 	FootContact *FootContact `json:"-"`
+	// Place light (place_light.go): the baked light and the contact shadow of the drawn hero, per level by data, presentation only.
+	PlaceLight *PlaceLight `json:"-"`
 	// People skeleton (people_skeleton.go): the one skeleton of every person, its sockets and triangle caps, presentation only.
 	PeopleSkeleton *PeopleSkeleton `json:"-"`
 	PeopleMotion   *PeopleMotion   `json:"-"`
@@ -741,6 +743,9 @@ func readCompiled(project string) (Compiled, *normalizer.GRPCDef, error) {
 		return out, nil, err
 	}
 	if out.CameraCutaway, err = readCameraCutaway(world, out); err != nil {
+		return out, nil, err
+	}
+	if out.PlaceLight, err = readPlaceLight(world); err != nil {
 		return out, nil, err
 	}
 	if out.FootContact, err = readFootContact(world); err != nil {

@@ -377,7 +377,7 @@ func checkPaintedLocationLevels(c Compiled, root string) error {
 	if err := json.Unmarshal(c.Life, &life); err != nil {
 		return err
 	}
-	known := func(id string) bool { _, ok := life.Locations[id]; return ok }
+	known := func(id string) bool { _, ok := life.Locations[id]; return ok || standOnlyLevel(c, id) }
 	if err := checkPaintedLevels(c.PaintedLocation.Levels, c, known, root); err != nil {
 		return fmt.Errorf("world.painted_location: %w", err)
 	}

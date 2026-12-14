@@ -139,6 +139,10 @@ func clientResource(c Compiled) ([]byte, error) {
 	if c.EdgeFog != nil {
 		view["edge_fog"] = clientEdgeFog(c.EdgeFog)
 	}
+	// Place light v1 only in worlds that have it: the baked light and the contact shadow of the drawn hero, per level by data.
+	if c.PlaceLight != nil {
+		view["place_light"] = clientPlaceLight(c.PlaceLight)
+	}
 	// Foot contact v1 only in worlds that have it: the numbers of the client's sole-on-the-floor step.
 	if c.FootContact != nil {
 		view["foot_contact"] = clientFootContact(c.FootContact)

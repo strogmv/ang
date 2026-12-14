@@ -141,7 +141,7 @@ func readCameraCutaway(world cue.Value, c Compiled) (*CameraCutaway, error) {
 	if err := inheritCameraCutaway(&out, life.Locations); err != nil {
 		return nil, fmt.Errorf("world.camera_cutaway: %w", err)
 	}
-	known := func(id string) bool { _, ok := life.Locations[id]; return ok }
+	known := func(id string) bool { _, ok := life.Locations[id]; return ok || standOnlyLevel(c, id) }
 	// the modules placed on each level of the rule (the instances of the level's location SDK layout, as the exit zones
 	// find it: level.c7_market -> example.market_hub): a cut part names one of them
 	placed := map[string]map[string]bool{}

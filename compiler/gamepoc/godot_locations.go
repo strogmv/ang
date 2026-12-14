@@ -74,17 +74,38 @@ func writeGodotLocations(project string, c Compiled) error {
 		}
 	}
 	finishes := map[string]GodotScene{}
+	standOnly := map[string]bool{}
 	for _, f := range c.GodotScenes {
 		if !godotLevelID.MatchString(f.LevelID) || !godotScenePath(f.Scene) || finishes[f.LevelID].Scene != "" {
 			return fmt.Errorf("invalid/duplicate Godot finishing: %q", f.LevelID)
 		}
 		if _, ok := life.Locations[f.LevelID]; !ok {
-			return fmt.Errorf("unknown Godot level %s", f.LevelID)
+			// Hub walk build (13.12): a level that exists only as the server's SDK stand (scenario "sdk:<id>", no Life
+			// location, so no route into it) may be shown by the client under the stand's own ID.
+			if !standOnlyLevel(c, f.LevelID) {
+				return fmt.Errorf("unknown Godot level %s", f.LevelID)
+			}
+			standOnly[f.LevelID] = true
 		}
 		finishes[f.LevelID] = f
 	}
-	index := map[string]godotLocation{}
+	locations := map[string]struct {
+		Terrain []string `json:"terrain"`
+		CellMM  int      `json:"cell_mm"`
+	}{}
 	for id, l := range life.Locations {
+		locations[id] = l
+	}
+	bindings := append([]ModularLocation(nil), c.ModularLocations...)
+	for id := range standOnly {
+		locations[id] = struct {
+			Terrain []string `json:"terrain"`
+			CellMM  int      `json:"cell_mm"`
+		}{}
+		bindings = append(bindings, ModularLocation{LevelID: id, LayoutID: id})
+	}
+	index := map[string]godotLocation{}
+	for id, l := range locations {
 		if !godotLevelID.MatchString(id) {
 			return fmt.Errorf("unsafe Godot level ID %q", id)
 		}
@@ -98,7 +119,7 @@ func writeGodotLocations(project string, c Compiled) error {
 				row.ElevationMM = int(*painted.FloorElevationM * 1000)
 			}
 		}
-		for _, b := range c.ModularLocations {
+		for _, b := range bindings {
 			if b.LevelID != id {
 				continue
 			}
@@ -263,4 +284,17 @@ func validateGodotPresentationFloor(sdk locationsdk.RuntimeLevel, row godotLocat
 		}
 	}
 	return nil
+}
+
+// standOnlyLevel: the ID names an SDK stand of the server's location bundle (scenario "sdk:<id>").
+func standOnlyLevel(c Compiled, id string) bool {
+	if c.LocationSDK == nil {
+		return false
+	}
+	for _, sdk := range c.LocationSDK.Levels {
+		if sdk.ID == id {
+			return true
+		}
+	}
+	return false
 }
