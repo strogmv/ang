@@ -142,3 +142,119 @@ combat_look: {points: [{id: "a", bone: "Head"}]}`
 		})
 	}
 }
+
+// peopleExtraFixture is the hand-v2 set: four metacarpals per hand and two forearm twist bones per arm.
+func peopleExtraFixture() []PeopleExtraBone {
+	var out []PeopleExtraBone
+	flex := map[string][2]float64{"Index": {-2, 3}, "Middle": {-2, 4}, "Ring": {-3, 17}, "Little": {-4, 32}}
+	for _, side := range []string{"Left", "Right"} {
+		for _, f := range []string{"Index", "Middle", "Ring", "Little"} {
+			out = append(out, PeopleExtraBone{
+				Name: side + f + "Metacarpal", Kind: "metacarpal", Parent: side + "Hand", Carries: []string{side + f + "Proximal"},
+				Place: PeopleExtraPlace{From: side + "Hand", To: side + f + "Proximal", Head: 0.3, Tail: 1},
+				Why:   "the palm arches here",
+				Limits: []PeopleExtraLimit{
+					{Axis: "flex", Hard: flex[f], Comfort: [2]float64{0, 1}, Source: "Kapandji 2007"},
+					{Axis: "twist", Hard: [2]float64{-1, 6}, Comfort: [2]float64{0, 3}, Source: "Kapandji 2007"},
+				},
+			})
+		}
+		for i, n := range []string{"Elbow", "Wrist"} {
+			share := float64(i+1) / 3
+			out = append(out, PeopleExtraBone{
+				Name: side + "LowerArmTwist" + n, Kind: "forearm_twist", Parent: side + "LowerArm",
+				Place:  PeopleExtraPlace{From: side + "LowerArm", To: side + "Hand", Head: 0.17 + 0.33*float64(i), Tail: 0.5 + 0.33*float64(i)},
+				Why:    "spreads the hand's twist",
+				Limits: []PeopleExtraLimit{{Axis: "twist", Hard: [2]float64{-85 * share, 85 * share}, Comfort: [2]float64{-30 * share, 30 * share}, Source: "AAOS 1994"}},
+			})
+		}
+	}
+	return out
+}
+
+func TestPeopleExtraBonesAccepted(t *testing.T) {
+	s := peopleSkeletonFixture()
+	s.ExtraBones = peopleExtraFixture()
+	if len(s.ExtraBones) != 12 {
+		t.Fatalf("hand-v2 adds 8 metacarpals and 4 twist bones, fixture has %d", len(s.ExtraBones))
+	}
+	if err := checkPeopleSkeleton(s); err != nil {
+		t.Fatal(err)
+	}
+	view := clientPeopleSkeleton(&s)
+	if n := len(view["extra_bones"].([]any)); n != 12 {
+		t.Fatalf("client view has %d extra bones", n)
+	}
+	// a body part may name an extra bone (a grip, a capsule)
+	if err := checkNamedBones(s, "combat_look", peopleTree(t, `combat_look: {points: [{id: "a", bone: "LeftRingMetacarpal"}]}`)); err != nil {
+		t.Fatalf("extra bone refused: %v", err)
+	}
+}
+
+func TestPeopleExtraBonesRejected(t *testing.T) {
+	find := func(s *PeopleSkeleton, name string) *PeopleExtraBone {
+		for i := range s.ExtraBones {
+			if s.ExtraBones[i].Name == name {
+				return &s.ExtraBones[i]
+			}
+		}
+		t.Fatalf("no %s in the fixture", name)
+		return nil
+	}
+	cases := map[string]func(s *PeopleSkeleton){
+		"name_is_a_profile_bone": func(s *PeopleSkeleton) { s.ExtraBones[0].Name = "LeftHand" },
+		"name_twice":             func(s *PeopleSkeleton) { s.ExtraBones[1].Name = s.ExtraBones[0].Name },
+		"name_no_side":           func(s *PeopleSkeleton) { s.ExtraBones[0].Name = "IndexMetacarpal" },
+		"name_is_a_socket":       func(s *PeopleSkeleton) { s.ExtraBones[0].Name = "head_top" },
+		"no_why":                 func(s *PeopleSkeleton) { s.ExtraBones[0].Why = "" },
+		"unknown_kind":           func(s *PeopleSkeleton) { s.ExtraBones[0].Kind = "tail" },
+		"parent_unknown":         func(s *PeopleSkeleton) { s.ExtraBones[0].Parent = "LeftPalm" },
+		"parent_other_side":      func(s *PeopleSkeleton) { s.ExtraBones[0].Parent = "RightHand" },
+		"metacarpal_off_hand":    func(s *PeopleSkeleton) { s.ExtraBones[0].Parent = "LeftLowerArm" },
+		"metacarpal_no_finger":   func(s *PeopleSkeleton) { s.ExtraBones[0].Carries = nil },
+		"metacarpal_two_fingers": func(s *PeopleSkeleton) { s.ExtraBones[0].Carries = []string{"LeftIndexProximal", "LeftMiddleProximal"} },
+		"metacarpal_thumb":       func(s *PeopleSkeleton) { s.ExtraBones[0].Carries = []string{"LeftThumbProximal"} },
+		"metacarpal_not_phalanx": func(s *PeopleSkeleton) { s.ExtraBones[0].Carries = []string{"LeftIndexIntermediate"} },
+		"carried_twice":          func(s *PeopleSkeleton) { s.ExtraBones[1].Carries = s.ExtraBones[0].Carries },
+		"twist_carries":          func(s *PeopleSkeleton) { find(s, "LeftLowerArmTwistWrist").Carries = []string{"LeftHand"} },
+		"twist_off_forearm":      func(s *PeopleSkeleton) { find(s, "LeftLowerArmTwistWrist").Parent = "LeftUpperArm" },
+		"place_same_bone":        func(s *PeopleSkeleton) { s.ExtraBones[0].Place.To = s.ExtraBones[0].Place.From },
+		"place_unknown":          func(s *PeopleSkeleton) { s.ExtraBones[0].Place.To = "LeftKnuckle" },
+		"place_head_past_tail":   func(s *PeopleSkeleton) { s.ExtraBones[0].Place.Head = 1 },
+		"place_tail_over":        func(s *PeopleSkeleton) { s.ExtraBones[0].Place.Tail = 1.2 },
+		"place_nan":              func(s *PeopleSkeleton) { s.ExtraBones[0].Place.Head = math.NaN() },
+		"no_limits":              func(s *PeopleSkeleton) { s.ExtraBones[0].Limits = nil },
+		"metacarpal_no_flex":     func(s *PeopleSkeleton) { s.ExtraBones[0].Limits = s.ExtraBones[0].Limits[1:] },
+		"twist_with_flex":        func(s *PeopleSkeleton) { find(s, "LeftLowerArmTwistWrist").Limits[0].Axis = "flex" },
+		"axis_unknown":           func(s *PeopleSkeleton) { s.ExtraBones[0].Limits[0].Axis = "roll" },
+		"axis_twice":             func(s *PeopleSkeleton) { s.ExtraBones[0].Limits[1].Axis = "flex" },
+		"comfort_outside_hard":   func(s *PeopleSkeleton) { s.ExtraBones[0].Limits[0].Comfort = [2]float64{0, 9} },
+		"hard_closed": func(s *PeopleSkeleton) {
+			s.ExtraBones[0].Limits[0].Hard = [2]float64{0, 0}
+			s.ExtraBones[0].Limits[0].Comfort = [2]float64{0, 0}
+		},
+		"limit_nan":          func(s *PeopleSkeleton) { s.ExtraBones[0].Limits[0].Hard[1] = math.NaN() },
+		"no_source":          func(s *PeopleSkeleton) { s.ExtraBones[0].Limits[0].Source = "" },
+		"right_twin_missing": func(s *PeopleSkeleton) { s.ExtraBones = s.ExtraBones[:6] },
+		"left_twin_missing":  func(s *PeopleSkeleton) { s.ExtraBones = s.ExtraBones[6:] },
+		"twin_other_limit":   func(s *PeopleSkeleton) { find(s, "RightLittleMetacarpal").Limits[0].Hard[1] = 40 },
+		"twin_other_place":   func(s *PeopleSkeleton) { find(s, "RightLittleMetacarpal").Place.Head = 0.5 },
+		"hand_with_three":    func(s *PeopleSkeleton) { s.ExtraBones = append(s.ExtraBones[:3], s.ExtraBones[4:]...) },
+	}
+	for name, spoil := range cases {
+		t.Run(name, func(t *testing.T) {
+			s := peopleSkeletonFixture()
+			s.ExtraBones = peopleExtraFixture()
+			for i := range s.ExtraBones {
+				s.ExtraBones[i].Limits = append([]PeopleExtraLimit(nil), s.ExtraBones[i].Limits...)
+				s.ExtraBones[i].Carries = append([]string(nil), s.ExtraBones[i].Carries...)
+			}
+			spoil(&s)
+			if err := checkPeopleSkeleton(s); err == nil {
+				t.Fatal("accepted")
+			} else if !strings.Contains(err.Error(), "extra_bones") {
+				t.Fatalf("refused for another reason: %v", err)
+			}
+		})
+	}
+}
